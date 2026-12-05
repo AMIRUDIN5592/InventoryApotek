@@ -1,0 +1,140 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\AnalysisResult;
+use App\Models\Medicine;
+use App\Models\PurchaseOrder;
+use App\Models\Supplier;
+use App\Services\Audit;
+use App\Services\InventoryAnalysis;
+use App\Services\InventoryLabels;
+use App\Services\StockLedger;
+use Illuminate\Contracts\View\View;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
+
+class PurchaseController extends Controller
+{
+    public function index(Request $request): View
+    {
+        $data = $request->validate(['status' => ['nullable', Rule::in(array_keys(InventoryLabels::ORDER))], 'q' => 'nullable|string|max:100']);
+        $orders = PurchaseOrder::query()->with('supplier')->withCount('lines')->latest('id')
+            ->when($data['status'] ?? null, fn ($query, $status) => $query->where('status', $status))
+            ->when($data['q'] ?? null, fn ($query, $search) => $query->where('number', 'like', '%'.$search.'%'));
+
+        return view('purchase.index', ['orders' => $orders->paginate(15)->withQueryString()]);
+    }
+
+    public function form(Request $request): View
+    {
+        $result = $request->filled('result') ? AnalysisResult::with('medicine.unit', 'medicine.conversions', 'medicine.supplier')->findOrFail($request->integer('result')) : null;
+        if ($result !== null) {
+            Gate::authorize('approve');
+        }
+
+        return view('purchase.form', [
+            'result' => $result, 'medicines' => Medicine::where('active', true)->with('unit')->orderBy('name')->get(),
+            'suppliers' => Supplier::where('active', true)->orderBy('name')->get(),
+        ]);
+    }
+
+    public function store(Request $request, InventoryAnalysis $analysis): RedirectResponse
+    {
+        $data = $request->validate([
+            'supplier_id' => 'required|exists:suppliers,id', 'eta' => 'nullable|date_format:Y-m-d|after_or_equal:today',
+            'reason' => 'required|string|max:500', 'result_id' => 'nullable|exists:analysis_results,id',
+            'lines' => 'required|array|min:1|max:100', 'lines.*.medicine_id' => 'required|integer|distinct|exists:medicines,id',
+            'lines.*.quantity' => 'required|integer|min:1|max:1000000000',
+        ]);
+        $result = isset($data['result_id']) ? AnalysisResult::findOrFail($data['result_id']) : null;
+        if ($result) {
+            Gate::authorize('approve');
+        }
+        $order = DB::transaction(function () use ($data, $result, $analysis, $request): PurchaseOrder {
+            $medicines = Medicine::query()->whereIn('id', array_column($data['lines'], 'medicine_id'))->orderBy('id')->lockForUpdate()->get()->keyBy('id');
+            if ($result) {
+                $medicine = $medicines->get($result->medicine_id);
+                if (count($data['lines']) !== 1 || ! $medicine || ! $analysis->isCurrent($result, $medicine) || $result->recommended <= 0) {
+                    throw ValidationException::withMessages(['result_id' => 'Rekomendasi berubah atau tidak memiliki Q positif. Jalankan analisis dan tinjau ulang.']);
+                }
+            }
+            if (! Supplier::findOrFail($data['supplier_id'])->active) {
+                throw ValidationException::withMessages(['supplier_id' => 'Distributor tidak aktif.']);
+            }
+            $order = PurchaseOrder::create(collect($data)->only(['supplier_id', 'eta', 'reason'])->all() + [
+                'number' => 'PO-'.now()->format('ymd').'-'.Str::upper(Str::random(6)), 'user_id' => $request->user()->id,
+            ]);
+            foreach ($data['lines'] as $line) {
+                $medicine = $medicines[$line['medicine_id']];
+                if (! $medicine->active || ! $medicine->suppliers()->where('suppliers.id', $order->supplier_id)->exists()) {
+                    throw ValidationException::withMessages(['lines' => 'Obat '.$medicine->name.' harus aktif dan terhubung ke distributor yang dipilih.']);
+                }
+                $order->lines()->create($line + ['analysis_result_id' => $result?->id]);
+            }
+            Audit::record('po.draft', 'purchase_orders:'.$order->id, ['analysis_result_id' => $result?->id]);
+            if ($result) {
+                $result->actions()->create(['user_id' => $request->user()->id, 'action' => 'draft', 'reason' => $data['reason'].' ('.$order->number.')']);
+            }
+
+            return $order;
+        }, 5);
+
+        return redirect()->route('purchase.show', $order)->with('success', 'Draft pesanan tersimpan.');
+    }
+
+    public function show(PurchaseOrder $order): View
+    {
+        return view('purchase.show', ['order' => $order->load('supplier', 'lines.medicine.unit', 'lines.analysisResult', 'user')]);
+    }
+
+    public function transition(Request $request, PurchaseOrder $order, InventoryAnalysis $analysis, StockLedger $ledger): RedirectResponse
+    {
+        $data = $request->validate(['action' => 'required|in:approve,send,cancel', 'reason' => 'required_if:action,cancel|nullable|string|max:500']);
+        $action = $data['action'];
+        if ($action !== 'send' || ! $request->user()->can('operate')) {
+            Gate::authorize('approve');
+        }
+        DB::transaction(function () use ($order, $action, $analysis, $ledger, $request, $data): void {
+            $lines = $order->lines()->with('analysisResult.run')->get();
+            $medicines = Medicine::query()->whereIn('id', $lines->pluck('medicine_id'))->orderBy('id')->lockForUpdate()->get()->keyBy('id');
+            $order = PurchaseOrder::query()->lockForUpdate()->findOrFail($order->id);
+            $next = match (true) {
+                $action === 'approve' && $order->status === 'draft' => 'approved',
+                $action === 'send' && $order->status === 'approved' => 'sent',
+                $action === 'cancel' && in_array($order->status, ['draft', 'approved', 'sent', 'partial'], true) => 'cancelled',
+                default => null,
+            };
+            if (! $next) {
+                throw ValidationException::withMessages(['action' => 'Perubahan status tidak valid untuk pesanan ini.']);
+            }
+            $wasActive = in_array($order->status, ['sent', 'partial'], true);
+            if ($action !== 'cancel') {
+                if (! $order->supplier->active || $medicines->contains(fn (Medicine $medicine): bool => ! $medicine->active)) {
+                    throw ValidationException::withMessages(['action' => 'Obat dan distributor harus aktif.']);
+                }
+                foreach ($lines as $line) {
+                    if ($line->analysisResult && ! $analysis->isCurrent($line->analysisResult, $medicines[$line->medicine_id])) {
+                        throw ValidationException::withMessages(['action' => 'Snapshot rekomendasi sudah berubah. Tinjau analisis terbaru sebelum membuat pesanan dari rekomendasi.']);
+                    }
+                }
+            }
+            $order->update(['status' => $next] + match ($action) {
+                'approve' => ['approved_by' => $request->user()->id], 'send' => ['sent_at' => now()], default => [],
+            });
+            Audit::record('po.'.$action, 'purchase_orders:'.$order->id, $data);
+            if ($wasActive || $next === 'sent') {
+                foreach ($medicines as $medicine) {
+                    $ledger->changed($medicine, 'inventory.position', 'purchase_orders:'.$order->id, ['status' => $next], $request->user()->id);
+                }
+            }
+        }, 5);
+
+        return back()->with('success', 'Status pesanan diperbarui.');
+    }
+}

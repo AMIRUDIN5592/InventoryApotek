@@ -1,0 +1,17 @@
+@php use App\Services\InventoryLabels as L; @endphp
+<x-layout title="Mutasi stok" section="Operasional">
+    <x-page-heading title="Mutasi stok" description="Telusuri penerimaan, pengeluaran FEFO, saldo awal, dan koreksi persediaan.">
+        @can('draft')<a class="button primary" href="{{ route('inventory.form') }}"><x-icon name="plus" :size="17"/> Catat mutasi</a>@endcan
+    </x-page-heading>
+    <section class="panel">
+        <form class="filterbar" method="get"><label class="search-field">Referensi<input name="q" type="search" value="{{ request('q') }}" placeholder="Cari nomor dokumen"></label><label>Jenis<select name="type"><option value="">Semua jenis</option>@foreach(L::TYPES as $key => $label)<option value="{{ $key }}" @selected(request('type') === $key)>{{ $label }}</option>@endforeach</select></label>
+            <label>Dari tanggal<input name="from" type="date" value="{{ request('from') }}"></label><label>Sampai tanggal<input name="to" type="date" value="{{ request('to') }}"></label>
+            @if(request('medicine'))<input type="hidden" name="medicine" value="{{ request('medicine') }}">@endif<button class="button"><x-icon name="search" :size="15"/> Terapkan</button></form>
+        @if($entries->isEmpty())<x-empty title="Belum ada mutasi pada filter ini" icon="arrows"/>
+        @else
+            <div class="table-wrap"><table><thead><tr><th>Referensi</th><th>Jenis</th><th>Waktu posting</th><th>Distributor</th><th>Petugas</th><th>Status</th><th class="numeric">Baris</th></tr></thead><tbody>
+            @foreach($entries as $entry)<tr><td><a href="{{ route('inventory.show', $entry) }}"><strong>{{ $entry->reference }}</strong></a></td><td>{{ L::label($entry->type) }}</td><td class="nowrap">{{ $entry->occurred_at?->format('d/m/Y H:i') ?? '—' }}</td><td>{{ $entry->supplier?->name ?? '—' }}</td><td>{{ $entry->user->name }}</td><td><x-badge :value="$entry->status"/></td><td class="numeric">{{ $entry->lines_count }}</td></tr>@endforeach
+            </tbody></table></div>{{ $entries->links() }}
+        @endif
+    </section>
+</x-layout>
