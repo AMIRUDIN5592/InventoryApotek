@@ -30,12 +30,16 @@ class AppServiceProvider extends ServiceProvider
 
         View::composer('components.layout', function (BladeView $view): void {
             $run = app(InventoryAnalysis::class)->latest();
-            $counts = $run
-                ? $run->results()->selectRaw('stock_status, count(*) as total')->groupBy('stock_status')->pluck('total', 'stock_status')
-                : collect();
+            $overstock = $run
+                ? $run->results()->where('stock_status', 'overstock')->count()
+                : 0;
 
-            $urgent = (int) ($counts->get('stockout', 0) + $counts->get('critical', 0) + $counts->get('low', 0));
-            $overstock = (int) $counts->get('overstock', 0);
+            $urgent = InventoryAlert::query()
+                ->whereNull('resolved_at')
+                ->where('kind', 'stock')
+                ->whereIn('severity', ['stockout', 'critical', 'low'])
+                ->count();
+
             $expiry = InventoryAlert::query()
                 ->whereNull('resolved_at')
                 ->where('kind', 'expiry')

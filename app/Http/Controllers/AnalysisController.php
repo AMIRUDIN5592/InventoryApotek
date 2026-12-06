@@ -174,10 +174,22 @@ class AnalysisController extends Controller
 
     public function alerts(Request $request): View|JsonResponse
     {
-        $data = $request->validate(['kind' => 'nullable|in:stock,expiry,quality', 'state' => 'nullable|in:active,resolved']);
+        $data = $request->validate([
+            'kind' => 'nullable|in:stock,expiry,quality',
+            'state' => 'nullable|in:active,resolved',
+            'group' => 'nullable|in:urgent,overstock,expiring',
+        ]);
         $baseQuery = InventoryAlert::query();
-        $alerts = InventoryAlert::with('medicine', 'batch')
-            ->when($data['kind'] ?? null, fn ($query, $kind) => $query->where('kind', $kind));
+        $alerts = InventoryAlert::with('medicine', 'batch');
+        if (! empty($data['group'])) {
+            match ($data['group']) {
+                'urgent' => $alerts->where('kind', 'stock')->whereIn('severity', ['stockout', 'critical', 'low']),
+                'overstock' => $alerts->where('kind', 'stock')->where('severity', 'overstock'),
+                'expiring' => $alerts->where('kind', 'expiry')->whereIn('severity', ['critical', 'high', 'early', 'expiry', 'expired']),
+            };
+        } elseif (! empty($data['kind'])) {
+            $alerts->where('kind', $data['kind']);
+        }
         ($data['state'] ?? 'active') === 'resolved' ? $alerts->whereNotNull('resolved_at') : $alerts->whereNull('resolved_at');
 
         if ($request->boolean('dt')) {

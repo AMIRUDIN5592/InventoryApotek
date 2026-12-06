@@ -92,7 +92,7 @@
                             <span>{{ L::number($bellSummary['total']) }} total</span>
                         </div>
                         <div class="notif-list">
-                            <a class="notif-item" href="{{ route('alerts', ['kind' => 'stock']) }}">
+                            <a class="notif-item" href="{{ route('alerts', ['kind' => 'stock', 'group' => 'urgent']) }}">
                                 <span class="metric-icon rose"><x-icon name="alert" :size="16"/></span>
                                 <span class="notif-copy"><strong>Stok perlu tindakan</strong><small>Kosong, kritis, dan rendah</small></span>
                                 <span class="badge badge-critical">{{ L::number($bellSummary['urgent']) }}</span>
@@ -102,7 +102,7 @@
                                 <span class="notif-copy"><strong>Stok berlebih</strong><small>Di atas batas maksimum</small></span>
                                 <span class="badge badge-overstock">{{ L::number($bellSummary['overstock']) }}</span>
                             </a>
-                            <a class="notif-item" href="{{ route('alerts', ['kind' => 'expiry']) }}">
+                            <a class="notif-item" href="{{ route('alerts', ['kind' => 'expiry', 'group' => 'expiring']) }}">
                                 <span class="metric-icon amber"><x-icon name="clock" :size="16"/></span>
                                 <span class="notif-copy"><strong>Akan kedaluwarsa</strong><small>Batch dengan saldo fisik</small></span>
                                 <span class="badge badge-high">{{ L::number($bellSummary['expiry']) }}</span>

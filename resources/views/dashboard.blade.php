@@ -8,9 +8,9 @@
     $displayDate = today()->locale('id')->translatedFormat('d F Y');
     $tiles = [
         ['pill','teal', 'Obat aktif', $items, 'Lihat master obat', route('master.index')],
-        ['alert','rose', 'Stok perlu tindakan', $urgent, 'Kosong, kritis, dan rendah', route('alerts', ['kind' => 'stock'])],
+        ['alert','rose', 'Stok perlu tindakan', $urgent, 'Kosong, kritis, dan rendah', route('alerts', ['kind' => 'stock', 'group' => 'urgent'])],
         ['layers','indigo', 'Stok berlebih', $counts->get('overstock', 0), 'Di atas batas maksimum', route('analysis.index', ['mode' => 'min-max', 'status' => 'overstock'])],
-        ['clock','amber', 'Peringatan kedaluwarsa', $expiryCount, 'Batch dengan saldo fisik', route('alerts', ['kind' => 'expiry'])],
+        ['clock','amber', 'Peringatan kedaluwarsa', $expiryCount, 'Batch dengan saldo fisik', route('alerts', ['kind' => 'expiry', 'group' => 'expiring'])],
     ];
 @endphp
 <x-layout title="Dashboard" section="Ringkasan">

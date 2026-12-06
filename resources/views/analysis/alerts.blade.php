@@ -3,7 +3,17 @@
     <x-page-heading title="Peringatan dini" description="Tinjau risiko stok, masa berlaku batch, dan kelengkapan data."/>
     <section class="panel">
         <nav class="tabs" aria-label="Jenis peringatan">@foreach($kinds as $key => $name)<a href="{{ route('alerts', array_filter(['kind'=>$key, 'state'=>request('state')])) }}" @if(request('kind','') === $key) aria-current="page" @endif>{{ $name }}</a>@endforeach</nav>
-        <form class="filterbar"><input type="hidden" name="kind" value="{{ request('kind') }}"><label>Kondisi<select name="state"><option value="active">Masih aktif</option><option value="resolved" @selected(request('state') === 'resolved')>Sudah selesai</option></select></label><button class="button">Terapkan</button></form>
+        <form class="filterbar" method="get">
+            <input type="hidden" name="kind" value="{{ request('kind') }}">
+            <label class="filter-relation">Kelompok<select name="group">
+                <option value="">Semua kelompok</option>
+                <option value="urgent" @selected(request('group') === 'urgent')>Stok perlu tindakan</option>
+                <option value="overstock" @selected(request('group') === 'overstock')>Stok berlebih</option>
+                <option value="expiring" @selected(request('group') === 'expiring')>Akan kedaluwarsa</option>
+            </select></label>
+            <label>Kondisi<select name="state"><option value="active">Masih aktif</option><option value="resolved" @selected(request('state') === 'resolved')>Sudah selesai</option></select></label>
+            <button class="button"><x-icon name="search" :size="15"/> Terapkan</button>
+        </form>
         <div class="table-wrap"><table data-dt-server="{{ route('alerts') }}" data-dt-total="{{ $totalCount }}" data-dt-filtered="{{ $alerts->total() }}" data-dt-length="15"><thead><tr><th>Obat / batch</th><th>Kondisi</th><th>Tingkat</th><th data-cell-class="nowrap">Terakhir diperbarui</th><th>Tindak lanjut</th></tr></thead><tbody>
             @foreach($alerts as $alert)<tr><td><strong>{{ $alert->medicine->name }}</strong><small>
                 @if($alert->batch)<a href="{{ route('batch.show', $alert->batch) }}">{{ $alert->batch->number }}</a>@else<a href="{{ route('analysis.index', ['mode' => 'min-max', 'q' => $alert->medicine->code]) }}">{{ $alert->medicine->code }}</a>@endif
