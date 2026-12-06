@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\AnalysisRun;
 use App\Models\Batch;
 use App\Models\Medicine;
 use App\Models\MovementLine;
@@ -23,11 +24,19 @@ use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
+/**
+ * Controller pelaporan persediaan (8 jenis laporan operasional & analisis) beserta fitur ekspor CSV streaming.
+ */
 class ReportController extends Controller
 {
+    /** @var array<string, string> Daftar jenis laporan yang tersedia dan label tampilannya */
     public const REPORTS = ['stock' => 'Stok per tanggal', 'movement' => 'Mutasi dan kartu stok', 'opname' => 'Stock opname',
         'po' => 'Outstanding PO', 'minmax' => 'Min-Max Stock', 'fsn' => 'FSN Analysis', 'recommendation' => 'Rekomendasi', 'expiry' => 'Masa berlaku batch'];
 
+    /**
+     * Menampilkan halaman laporan persediaan sesuai jenis & filter aktif,
+     * serta melayani respons JSON DataTables server-side saat `dt=1`.
+     */
     public function index(Request $request, InventoryAnalysis $analysis): View|JsonResponse
     {
         [$type, $data, $query, $run] = $this->dataset($request, $analysis);
@@ -56,6 +65,9 @@ class ReportController extends Controller
         ]);
     }
 
+    /**
+     * Mengekspor dataset laporan aktif ke berkas CSV UTF-8 (dengan BOM & sanitasi formula injection) secara streaming.
+     */
     public function export(Request $request, InventoryAnalysis $analysis): StreamedResponse
     {
         [$type, $data, $query, $run] = $this->dataset($request, $analysis);
@@ -79,6 +91,11 @@ class ReportController extends Controller
         }, 'persediaan-'.$type.'-'.today()->toDateString().'.csv', ['Content-Type' => 'text/csv; charset=UTF-8']);
     }
 
+    /**
+     * Memvalidasi filter permintaan dan membangun query dasar beserta metadata snapshot sesuai jenis laporan.
+     *
+     * @return array{0: string, 1: array<string, mixed>, 2: Builder|null, 3: AnalysisRun|null}
+     */
     private function dataset(Request $request, InventoryAnalysis $analysis): array
     {
         $data = $request->validate([
@@ -119,6 +136,11 @@ class ReportController extends Controller
         return [$type, $data, $query, null];
     }
 
+    /**
+     * Mengembalikan daftar judul kolom tabel & CSV sesuai jenis laporan.
+     *
+     * @return array<int, string>
+     */
     private function headers(string $type): array
     {
         return match ($type) {
@@ -133,6 +155,12 @@ class ReportController extends Controller
         };
     }
 
+    /**
+     * Memetakan satu entitas model hasil query menjadi larik nilai sel tabel/CSV sesuai jenis laporan.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array<int, mixed>
+     */
     private function row(string $type, mixed $row, array $data): array
     {
         $label = InventoryLabels::label(...);
@@ -156,6 +184,11 @@ class ReportController extends Controller
         };
     }
 
+    /**
+     * Menyusun baris laporan saldo stok (fisik & layak tersedia) pada tanggal hari ini atau tanggal historis tertentu.
+     *
+     * @return array<int, mixed>
+     */
     private function stockRow(Medicine $medicine, string $date): array
     {
         $physical = $medicine->physical ?? 0;
@@ -171,6 +204,11 @@ class ReportController extends Controller
         return [$medicine->code, $medicine->name, $physical, $available, $medicine->unit->name, $medicine->coverage_from?->format('d/m/Y')];
     }
 
+    /**
+     * Menyusun baris laporan masa berlaku batch termasuk perhitungan DTE dan kategori peringatannya.
+     *
+     * @return array<int, mixed>
+     */
     private function expiryRow(Batch $batch): array
     {
         static $parameter;
@@ -182,6 +220,8 @@ class ReportController extends Controller
     }
 
     /**
+     * Memetakan indeks kolom yang dapat diurutkan pada DataTables server-side untuk setiap jenis laporan.
+     *
      * @return array<int, string|\Closure(Builder, string): void|null>
      */
     private function orderable(string $type): array
@@ -199,6 +239,9 @@ class ReportController extends Controller
         };
     }
 
+    /**
+     * Menghasilkan closure pencarian cepat DataTables server-side sesuai jenis laporan aktif.
+     */
     private function searchable(string $type): \Closure
     {
         return function (Builder $query, string $term) use ($type): void {

@@ -16,12 +16,26 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
+/**
+ * Orkestrator analisis persediaan (Min-Max Stock & FSN Analysis), pengelolaan versi snapshot,
+ * perhitungan outstanding PO / lead time historis, serta sinkronisasi peringatan dini (`inventory_alerts`).
+ */
 final class InventoryAnalysis
 {
+    /** Identitas versi rumus perhitungan yang tersimpan di metadata snapshot */
     public const FORMULA = 'MM-FSN-1';
 
+    /**
+     * @param  StockHistory  $history  Layanan rekonstruksi histori harian dari ledger mutasi
+     */
     public function __construct(private StockHistory $history) {}
 
+    /**
+     * Menghitung seluruh metrik Min-Max, FSN, rekomendasi, dan risiko batch untuk satu obat pada tanggal akhir tertentu.
+     *
+     * @param  array<string, mixed>|null  $sources  Sumber data ter-preload (opsional untuk batch processing)
+     * @return array<string, mixed>
+     */
     public function calculate(Medicine $medicine, Parameter $parameter, CarbonImmutable $end, ?array $sources = null): array
     {
         $start = $end->subDays($parameter->period - 1);
@@ -56,6 +70,10 @@ final class InventoryAnalysis
         ];
     }
 
+    /**
+     * Menjalankan proses pembuatan snapshot analisis baru untuk seluruh obat aktif dengan distributed cache lock
+     * agar tidak terjadi eksekusi paralel yang saling menimpa.
+     */
     public function run(?int $actor, string $reason): AnalysisRun
     {
         $lock = Cache::lock('inventory:analysis', 1800);
@@ -103,11 +121,17 @@ final class InventoryAnalysis
         }
     }
 
+    /**
+     * Mengambil snapshot analisis terakhir yang selesai (`completed`).
+     */
     public function latest(): ?AnalysisRun
     {
         return AnalysisRun::query()->where('status', 'completed')->latest('id')->first();
     }
 
+    /**
+     * Memeriksa apakah satu baris hasil analisis masih mutakhir terhadap revisi obat, parameter aktif, dan tanggal hari ini.
+     */
     public function isCurrent(AnalysisResult $result, Medicine $medicine): bool
     {
         $run = $result->run;
@@ -118,6 +142,9 @@ final class InventoryAnalysis
             && ! AnalysisRun::query()->where('id', '>', $run->id)->whereIn('status', ['running', 'failed'])->exists();
     }
 
+    /**
+     * Menentukan apakah sebuah snapshot analisis sudah usang (stale) dan perlu dihitung ulang.
+     */
     public function stale(?AnalysisRun $run): bool
     {
         return $run === null || $run->end_on->toDateString() !== today()->subDay()->toDateString()
@@ -129,17 +156,29 @@ final class InventoryAnalysis
             || $run->results()->whereHas('medicine', fn ($query) => $query->where('active', false))->exists();
     }
 
+    /**
+     * Menghitung total kuantitas pesanan aktif yang belum diterima (On Order / OO) untuk satu obat.
+     */
     public function outstanding(Medicine $medicine): int
     {
         return (int) $this->activeLines($medicine)->sum(DB::raw('quantity - received'));
     }
 
+    /**
+     * Query builder baris Purchase Order aktif (`sent`/`partial`) yang masih memiliki sisa penerimaan.
+     */
     public function activeLines(Medicine $medicine): Builder
     {
         return PurchaseLine::query()->where('medicine_id', $medicine->id)->whereColumn('received', '<', 'quantity')
             ->whereHas('purchaseOrder', fn ($query) => $query->whereIn('status', ['sent', 'partial']));
     }
 
+    /**
+     * Menyinkronkan daftar peringatan dini (`inventory_alerts`) untuk satu obat berdasarkan kondisi stok,
+     * kualitas data histori, DTE batch, dan status kelayakan batch; menutup peringatan yang sudah tidak berlaku.
+     *
+     * @param  array<string, mixed>|null  $result
+     */
     public function refreshAlerts(Medicine $medicine, ?array $result = null, ?Parameter $parameter = null, ?Collection $batches = null): void
     {
         $conditions = [];
@@ -182,6 +221,12 @@ final class InventoryAnalysis
             ->whereNotIn('condition_key', $active)->update(['resolved_at' => now()]);
     }
 
+    /**
+     * Menentukan nilai lead time obat dari rata-rata durasi pemenuhan PO distributor utama,
+     * atau fallback ke parameter `manual_lead` bila belum ada histori penerimaan lengkap.
+     *
+     * @return array{value: int|string|null, display: float|int|string|null, source: string, samples: int}
+     */
     private function leadTime(Medicine $medicine, Parameter $parameter): array
     {
         $lines = $medicine->supplier_id ? PurchaseLine::query()->where('medicine_id', $medicine->id)

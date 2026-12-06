@@ -27,8 +27,16 @@ use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 
+/**
+ * Controller operasional persediaan: pencatatan mutasi stok (draft, pratinjau FEFO, posting, pembalikan),
+ * pemantauan batch & kedaluwarsa, perubahan kelayakan batch, serta sesi stock opname.
+ */
 class InventoryController extends Controller
 {
+    /**
+     * Menampilkan daftar dokumen mutasi stok dengan filter jenis/obat/distributor/tanggal
+     * dan dukungan DataTables server-side (`dt=1`).
+     */
     public function index(Request $request): View|JsonResponse
     {
         $filters = $request->validate([
@@ -87,6 +95,9 @@ class InventoryController extends Controller
         ]);
     }
 
+    /**
+     * Menampilkan formulir pembuatan draft mutasi stok baru dengan daftar obat, batch, satuan, distributor, dan baris PO aktif.
+     */
     public function form(): View
     {
         $medicine = Medicine::query()->where('active', true)->with(['unit', 'conversions'])->orderBy('name')->get();
@@ -100,6 +111,10 @@ class InventoryController extends Controller
         ]);
     }
 
+    /**
+     * Memvalidasi input transaksi, menghitung pratinjau alokasi FEFO / konversi satuan secara idempoten (berbasis token UUID),
+     * dan menyimpan draft mutasi untuk ditinjau sebelum diposting.
+     */
     public function draft(Request $request, StockLedger $ledger): RedirectResponse
     {
         $types = ['receipt', 'issue', 'return', 'damage', 'disposal'];
@@ -137,6 +152,9 @@ class InventoryController extends Controller
         return redirect()->route('inventory.show', $movement);
     }
 
+    /**
+     * Menampilkan rincian dokumen mutasi stok beserta baris ledger atau pratinjau alokasi FEFO (jika masih draft).
+     */
     public function show(Movement $movement): View
     {
         $movement->load(['lines.batch', 'lines.medicine', 'lines.unit', 'supplier', 'user', 'reversal', 'original']);
@@ -145,6 +163,10 @@ class InventoryController extends Controller
         return view('inventory.show', compact('movement', 'medicine'));
     }
 
+    /**
+     * Memproses transisi dokumen mutasi: `post` (posting ke ledger), `refresh` (perbarui pratinjau FEFO),
+     * `cancel` (batalkan draft), atau `reverse` (pembalikan dokumen terposting).
+     */
     public function transition(Request $request, Movement $movement, StockLedger $ledger, InventoryAnalysis $analysis): RedirectResponse
     {
         $action = $request->validate(['action' => 'required|in:post,refresh,cancel,reverse', 'reason' => 'required_if:action,reverse|nullable|string|max:500'])['action'];
@@ -183,6 +205,9 @@ class InventoryController extends Controller
         return back()->with('success', 'Dokumen transaksi diperbarui.');
     }
 
+    /**
+     * Menampilkan daftar batch obat beserta DTE, saldo fisik, kelayakan, dan dukungan DataTables server-side (`dt=1`).
+     */
     public function batches(Request $request): View|JsonResponse
     {
         $filters = $request->validate(['medicine' => 'nullable|integer', 'q' => 'nullable|string|max:100', 'status' => ['nullable', Rule::in(array_keys(InventoryLabels::BATCH))]]);
@@ -236,6 +261,9 @@ class InventoryController extends Controller
         ]);
     }
 
+    /**
+     * Menampilkan kartu stok satu batch (dengan riwayat mutasi DataTables server-side saat `dt=1`) dan histori kelayakan.
+     */
     public function batch(Request $request, Batch $batch): View|JsonResponse
     {
         $baseQuery = MovementLine::where('batch_id', $batch->id);
@@ -266,6 +294,9 @@ class InventoryController extends Controller
         ]);
     }
 
+    /**
+     * Mengubah status kelayakan satu batch (`eligible`, `quarantine`, `damaged`, `blocked`) melalui `StockLedger`.
+     */
     public function batchStatus(Request $request, Batch $batch, StockLedger $ledger): RedirectResponse
     {
         $data = $request->validate(['status' => ['required', Rule::in(array_keys(InventoryLabels::BATCH))], 'reason' => 'required|string|max:500']);
@@ -274,6 +305,9 @@ class InventoryController extends Controller
         return back()->with('success', 'Kelayakan batch diperbarui.');
     }
 
+    /**
+     * Menampilkan daftar sesi stock opname dengan dukungan DataTables server-side (`dt=1`).
+     */
     public function opnames(Request $request): View|JsonResponse
     {
         $baseQuery = Opname::query();
@@ -313,11 +347,17 @@ class InventoryController extends Controller
         ]);
     }
 
+    /**
+     * Menampilkan formulir pengajuan sesi stock opname baru.
+     */
     public function opnameForm(): View
     {
         return view('inventory.opname-form', ['batches' => Batch::with('medicine.unit')->orderBy('medicine_id')->orderBy('number')->get()]);
     }
 
+    /**
+     * Menyimpan sesi stock opname baru beserta snapshot saldo sistem & ID mutasi terakhir per batch pada waktu cutoff.
+     */
     public function createOpname(Request $request): RedirectResponse
     {
         $data = $request->validate(['reason' => 'required|string|max:500', 'lines' => 'required|array|min:1|max:100',
@@ -341,11 +381,17 @@ class InventoryController extends Controller
         return redirect()->route('opname.show', $opname)->with('success', 'Sesi opname diajukan.');
     }
 
+    /**
+     * Menampilkan detail perbandingan saldo sistem vs fisik per batch untuk satu sesi stock opname.
+     */
     public function showOpname(Opname $opname): View
     {
         return view('inventory.opname-show', ['opname' => $opname->load(['lines.batch.medicine.unit', 'user', 'movement'])]);
     }
 
+    /**
+     * Memutuskan sesi stock opname (`approve` untuk memposting mutasi penyesuaian, atau `reject` untuk menolak sesi).
+     */
     public function decideOpname(Request $request, Opname $opname, StockLedger $ledger): RedirectResponse
     {
         $data = $request->validate(['action' => 'required|in:approve,reject', 'reason' => 'required|string|max:500']);

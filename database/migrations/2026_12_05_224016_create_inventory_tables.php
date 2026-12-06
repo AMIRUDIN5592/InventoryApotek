@@ -4,8 +4,15 @@ use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
 
+/**
+ * Migrasi utama skema database persediaan apotek (master data, batch, ledger mutasi,
+ * stock opname, purchase order, parameter versi, snapshot analisis Min-Max/FSN, peringatan dini, dan log audit).
+ */
 return new class extends Migration
 {
+    /**
+     * Membuat seluruh tabel persediaan, menambah kolom peran pada `users`, dan mengisi parameter baseline PRD v1.0.
+     */
     public function up(): void
     {
         Schema::table('users', function (Blueprint $table) {
@@ -234,6 +241,9 @@ return new class extends Migration
         ]);
     }
 
+    /**
+     * Menghapus seluruh tabel persediaan dan mengembalikan perubahan kolom pada tabel `users`.
+     */
     public function down(): void
     {
         foreach (['audit_logs', 'inventory_alerts', 'recommendation_actions', 'history_gaps', 'opname_lines',

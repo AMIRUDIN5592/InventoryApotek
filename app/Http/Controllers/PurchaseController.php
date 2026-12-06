@@ -21,8 +21,15 @@ use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
+/**
+ * Controller pengelolaan Purchase Order (PO): daftar pesanan, pembuatan draft (manual atau dari rekomendasi analisis),
+ * detail progres penerimaan baris, serta transisi status (approve, send, cancel).
+ */
 class PurchaseController extends Controller
 {
+    /**
+     * Menampilkan daftar Purchase Order dengan filter distributor/status dan dukungan DataTables server-side (`dt=1`).
+     */
     public function index(Request $request): View|JsonResponse
     {
         $data = $request->validate([
@@ -75,6 +82,9 @@ class PurchaseController extends Controller
         ]);
     }
 
+    /**
+     * Menampilkan formulir pembuatan draft Purchase Order baru (opsional terhubung ke satu hasil rekomendasi analisis).
+     */
     public function form(Request $request): View
     {
         $result = $request->filled('result') ? AnalysisResult::with('medicine.unit', 'medicine.conversions', 'medicine.supplier')->findOrFail($request->integer('result')) : null;
@@ -88,6 +98,9 @@ class PurchaseController extends Controller
         ]);
     }
 
+    /**
+     * Memvalidasi dan menyimpan draft Purchase Order beserta baris obatnya dalam transaksi database.
+     */
     public function store(Request $request, InventoryAnalysis $analysis): RedirectResponse
     {
         $data = $request->validate([
@@ -132,11 +145,18 @@ class PurchaseController extends Controller
         return redirect()->route('purchase.show', $order)->with('success', 'Draft pesanan tersimpan.');
     }
 
+    /**
+     * Menampilkan rincian Purchase Order, sisa kuantitas per baris obat, serta tombol transisi status.
+     */
     public function show(PurchaseOrder $order): View
     {
         return view('purchase.show', ['order' => $order->load('supplier', 'lines.medicine.unit', 'lines.analysisResult', 'user')]);
     }
 
+    /**
+     * Menjalankan transisi status Purchase Order (`approve`, `send`, atau `cancel`),
+     * memperbarui revisi obat terdampak, menyegarkan peringatan dini, dan mencatat log audit.
+     */
     public function transition(Request $request, PurchaseOrder $order, InventoryAnalysis $analysis, StockLedger $ledger): RedirectResponse
     {
         $data = $request->validate(['action' => 'required|in:approve,send,cancel', 'reason' => 'required_if:action,cancel|nullable|string|max:500']);

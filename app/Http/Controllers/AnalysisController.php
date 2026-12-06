@@ -24,8 +24,16 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
+/**
+ * Controller Dashboard, Analisis Persediaan (Min-Max Stock, FSN Analysis, Rekomendasi, Uji Sensitivitas),
+ * Peringatan Dini, Pengaturan Parameter Metode, dan Audit Aktivitas.
+ */
 class AnalysisController extends Controller
 {
+    /**
+     * Menampilkan halaman Dashboard Persediaan dengan metrik KPI utama, grafik aktivitas mutasi 7 hari,
+     * distribusi FSN, daftar prioritas tindak lanjut, dan peringatan batch mendekati kedaluwarsa.
+     */
     public function dashboard(InventoryAnalysis $analysis): View
     {
         $run = $analysis->latest();
@@ -55,6 +63,10 @@ class AnalysisController extends Controller
         ]);
     }
 
+    /**
+     * Menampilkan tabel hasil analisis sesuai mode (`min-max`, `fsn`, atau `rekomendasi`)
+     * beserta dukungan filter snapshot/status/FSN dan DataTables server-side (`dt=1`).
+     */
     public function index(Request $request, string $mode, InventoryAnalysis $analysis): View|JsonResponse
     {
         abort_unless(in_array($mode, ['min-max', 'fsn', 'rekomendasi'], true), 404);
@@ -144,6 +156,9 @@ class AnalysisController extends Controller
         ]);
     }
 
+    /**
+     * Menampilkan rincian kalkulasi Min-Max & FSN satu obat pada snapshot tertentu, histori harian, PO aktif, dan log tindak lanjut.
+     */
     public function show(AnalysisResult $result, InventoryAnalysis $analysis): View
     {
         $result->load('medicine.unit', 'run.parameter', 'actions.user');
@@ -153,6 +168,9 @@ class AnalysisController extends Controller
         return view('analysis.show', ['result' => $result, 'orders' => $orders, 'current' => $analysis->isCurrent($result, $result->medicine)]);
     }
 
+    /**
+     * Memicu perhitungan ulang snapshot analisis persediaan secara manual.
+     */
     public function calculate(Request $request, InventoryAnalysis $analysis): RedirectResponse
     {
         $analysis->run($request->user()->id, 'Perhitungan manual');
@@ -160,6 +178,9 @@ class AnalysisController extends Controller
         return back()->with('success', 'Analisis persediaan selesai dihitung.');
     }
 
+    /**
+     * Mencatat keputusan tindak lanjut rekomendasi (`reviewed`, `deferred`, `other`) pada satu hasil analisis.
+     */
     public function recommendation(Request $request, AnalysisResult $result): RedirectResponse
     {
         $data = $request->validate(['action' => 'required|in:reviewed,deferred,other', 'reason' => 'required|string|max:500']);
@@ -172,6 +193,10 @@ class AnalysisController extends Controller
         return back()->with('success', 'Tindak lanjut rekomendasi tersimpan.');
     }
 
+    /**
+     * Menampilkan daftar peringatan dini dengan filter tab jenis, kelompok (`urgent`, `overstock`, `expiring`),
+     * kondisi aktif/selesai, dan DataTables server-side (`dt=1`).
+     */
     public function alerts(Request $request): View|JsonResponse
     {
         $data = $request->validate([
@@ -245,6 +270,9 @@ class AnalysisController extends Controller
         ]);
     }
 
+    /**
+     * Menandai satu peringatan dini aktif sebagai telah dibaca (acknowledged) tanpa menyelesaikannya.
+     */
     public function acknowledge(Request $request, InventoryAlert $alert): RedirectResponse
     {
         DB::transaction(function () use ($alert, $request): void {
@@ -258,6 +286,9 @@ class AnalysisController extends Controller
         return back()->with('success', 'Peringatan ditandai telah dibaca.');
     }
 
+    /**
+     * Menampilkan parameter metode aktif, formulir pengajuan versi baru, dan riwayat versi (DataTables server-side saat `dt=1`).
+     */
     public function settings(Request $request): View|JsonResponse
     {
         if ($request->boolean('dt')) {
@@ -296,6 +327,9 @@ class AnalysisController extends Controller
         ]);
     }
 
+    /**
+     * Menyimpan usulan versi parameter metode baru yang menunggu persetujuan sebelum berlaku aktif.
+     */
     public function parameter(Request $request): RedirectResponse
     {
         $data = $request->validate([
@@ -313,6 +347,9 @@ class AnalysisController extends Controller
         return back()->with('success', 'Usulan parameter menunggu persetujuan apoteker.');
     }
 
+    /**
+     * Menyetujui dan mengaktifkan satu usulan versi parameter metode.
+     */
     public function approveParameter(Request $request, Parameter $parameter): RedirectResponse
     {
         DB::transaction(function () use ($parameter, $request): void {
@@ -327,6 +364,9 @@ class AnalysisController extends Controller
         return back()->with('success', 'Parameter aktif. Jalankan analisis untuk memperbarui hasil.');
     }
 
+    /**
+     * Menampilkan simulasi uji sensitivitas klasifikasi FSN pada ambang Fast 40%, 50%, dan 60% untuk snapshot terbaru.
+     */
     public function sensitivity(InventoryAnalysis $analysis): View
     {
         $run = $analysis->latest();
@@ -352,6 +392,9 @@ class AnalysisController extends Controller
         return view('analysis.sensitivity', compact('run', 'thresholds', 'distribution', 'changes'));
     }
 
+    /**
+     * Menampilkan log audit aktivitas pengguna dengan filter jenis aksi, aktor, dan DataTables server-side (`dt=1`).
+     */
     public function audit(Request $request): View|JsonResponse
     {
         $data = $request->validate(['q' => 'nullable|string|max:100', 'user_id' => 'nullable|integer']);

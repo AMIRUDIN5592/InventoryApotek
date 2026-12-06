@@ -11,23 +11,41 @@ use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\View\View as BladeView;
 
+/**
+ * Service provider utama aplikasi untuk mendaftarkan Gate otorisasi berbasis peran,
+ * View Composer ringkasan peringatan pada lonceng topbar, dan template paginasi bawaan.
+ */
 class AppServiceProvider extends ServiceProvider
 {
+    /**
+     * Inisialisasi seluruh hak akses (Gate), composer lonceng notifikasi, dan paginasi.
+     *
+     * Catatan hak akses:
+     * - Peran `admin` memiliki akses penuh ke seluruh fitur sistem.
+     * - Peran `clerk` (Petugas) dan `pharmacist` (Apoteker) dibatasi sesuai matriks izin di bawah.
+     */
     public function boot(): void
     {
         foreach ([
             'master' => ['admin'],
-            'operate' => ['clerk'],
-            'draft' => ['clerk', 'pharmacist'],
-            'approve' => ['pharmacist'],
-            'analyze' => ['clerk', 'pharmacist'],
+            'operate' => ['admin', 'clerk'],
+            'draft' => ['admin', 'clerk', 'pharmacist'],
+            'approve' => ['admin', 'pharmacist'],
+            'analyze' => ['admin', 'clerk', 'pharmacist'],
             'audit' => ['admin', 'pharmacist'],
             'configure' => ['admin', 'pharmacist'],
-            'export' => ['clerk', 'admin', 'pharmacist'],
+            'export' => ['admin', 'clerk', 'pharmacist'],
         ] as $permission => $roles) {
-            Gate::define($permission, fn (User $user): bool => $user->active && (bool) array_intersect($user->roles ?? [], $roles));
+            Gate::define(
+                $permission,
+                fn (User $user): bool => $user->active && (
+                    in_array('admin', $user->roles ?? [], true)
+                    || (bool) array_intersect($user->roles ?? [], $roles)
+                ),
+            );
         }
 
+        // Menyediakan jumlah ringkasan peringatan (Stok perlu tindakan, Stok berlebih, Akan kedaluwarsa) ke komponen layout utama.
         View::composer('components.layout', function (BladeView $view): void {
             $run = app(InventoryAnalysis::class)->latest();
             $overstock = $run

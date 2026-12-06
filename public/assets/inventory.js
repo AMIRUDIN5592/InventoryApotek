@@ -1,3 +1,11 @@
+/**
+ * Skrip antarmuka utama Aplikasi Persediaan Apotek Tobat Farma Dua.
+ * Mencakup: navigasi responsif mobile, toggle kata sandi, proteksi double-submit form,
+ * inisialisasi Select2 global, DataTables server-side & client-side, form mutasi dinamis,
+ * editor baris PO/opname dinamis, cetak halaman, dan dropdown lonceng peringatan.
+ */
+
+// 1. Navigasi Sidebar Responsif (Mobile Drawer & Focus Trap)
 const trigger = document.querySelector('[data-menu-open]');
 const backdrop = document.querySelector('[data-menu-close]');
 const sidebar = document.querySelector('#navigation');
@@ -45,6 +53,7 @@ document.addEventListener('keydown', event => {
     }
 });
 
+// 2. Toggle Tampilkan/Sembunyikan Kata Sandi pada Halaman Masuk
 document.querySelectorAll('[data-password]').forEach(button => {
     button.addEventListener('click', () => {
         const input = document.getElementById(button.dataset.password);
@@ -54,6 +63,7 @@ document.querySelectorAll('[data-password]').forEach(button => {
     });
 });
 
+// 3. Proteksi Double-Submit (Aria-Busy) pada Form Aksi Kritis
 document.querySelectorAll('form[data-busy]').forEach(form => {
     form.addEventListener('submit', event => {
         if (form.getAttribute('aria-busy') === 'true') {
@@ -74,6 +84,7 @@ window.addEventListener('pageshow', event => {
     });
 });
 
+// 4. Konfigurasi Bahasa Indonesia & Inisialisasi Select2 Global (CRUD + Filter Pencarian)
 const select2Language = {
     errorLoading: () => 'Hasil tidak dapat dimuat.',
     inputTooLong: args => `Hapus ${args.input.length - args.maximum} karakter.`,
@@ -150,6 +161,7 @@ if (window.jQuery) {
 
 initSelect2(document);
 
+// 5. Konfigurasi Bahasa Indonesia & Inisialisasi DataTables (Server-Side AJAX + Client-Side)
 const dataTableLanguage = {
     emptyTable: 'Tidak ada data yang tersedia',
     info: 'Menampilkan _START_–_END_ dari _TOTAL_ data',
@@ -267,6 +279,7 @@ function initDataTables() {
 
 initDataTables();
 
+// 6. Logika Form Mutasi Stok Dinamis (Visibilitas Field per Jenis Mutasi & Filter Relasi Obat/Distributor)
 const movementForm = document.querySelector('[data-movement]');
 if (movementForm) {
     const fields = movementForm.elements;
@@ -313,6 +326,7 @@ if (movementForm) {
     update();
 }
 
+// 7. Editor Baris Dinamis untuk Form Purchase Order & Stock Opname (Tambah/Hapus Baris + Re-init Select2)
 for (const editor of document.querySelectorAll('[data-line-editor]')) {
     const template = editor.querySelector('template');
     let nextIndex = editor.querySelectorAll('[data-line]').length;
@@ -348,8 +362,10 @@ for (const editor of document.querySelectorAll('[data-line-editor]')) {
         }
     });
 }
+// 8. Tombol Cetak Halaman Laporan
 document.querySelectorAll('[data-print]').forEach(button => button.addEventListener('click', () => window.print()));
 
+// 9. Dropdown Ringkasan Peringatan pada Lonceng Topbar (Klik Buka/Tutup, Klik Luar, & Tombol Escape)
 const notifMenu = document.querySelector('[data-notif-menu]');
 if (notifMenu) {
     const toggle = notifMenu.querySelector('[data-notif-toggle]');

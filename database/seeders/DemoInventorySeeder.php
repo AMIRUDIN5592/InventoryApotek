@@ -17,8 +17,15 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use RuntimeException;
 
+/**
+ * Seeder data simulasi lokal: mengisi master satuan, kategori, distributor, 24 obat sintetis,
+ * histori mutasi 90 hari, contoh PO, serta snapshot analisis awal Min-Max/FSN.
+ */
 class DemoInventorySeeder extends Seeder
 {
+    /**
+     * Membangun dataset simulasi lengkap pada instalasi lokal yang belum memiliki data obat.
+     */
     public function run(): void
     {
         if (! app()->isLocal() || ! config('inventory.simulation') || Medicine::query()->exists()) {
@@ -126,6 +133,9 @@ class DemoInventorySeeder extends Seeder
         $this->command?->info('Kredensial demo tersimpan di storage/app/private/demo-login.txt');
     }
 
+    /**
+     * Helper pembuat dokumen mutasi sintetis berstatus `posted` untuk keperluan histori simulasi.
+     */
     private function entry(User $actor, string $type, string $reference, \DateTimeInterface $time, ?int $supplier = null): Movement
     {
         return Movement::create(['type' => $type, 'token' => (string) Str::uuid(), 'status' => 'posted',

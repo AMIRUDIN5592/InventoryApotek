@@ -10,6 +10,10 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 
+/**
+ * Model akun pengguna aplikasi persediaan dengan dukungan multi-peran (`roles`: admin, clerk, pharmacist)
+ * serta status keaktifan akun (`active`).
+ */
 #[Fillable(['name', 'username', 'email', 'password', 'roles', 'active'])]
 #[Hidden(['password', 'remember_token'])]
 class User extends Authenticatable
@@ -20,7 +24,7 @@ class User extends Authenticatable
     protected $attributes = ['active' => true];
 
     /**
-     * Get the attributes that should be cast.
+     * Definisi konversi tipe atribut model (password ter-hash otomatis, roles JSON -> array, active -> boolean).
      *
      * @return array<string, string>
      */

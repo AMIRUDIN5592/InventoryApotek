@@ -5,8 +5,19 @@ namespace App\Services;
 use Brick\Math\BigRational;
 use Brick\Math\RoundingMode;
 
+/**
+ * Kumpulan aturan perhitungan murni (pure domain rules) untuk metode Min-Max Stock,
+ * klasifikasi FSN (Fast/Slow/Non-Moving), evaluasi DTE (Days To Expiry), dan matriks prioritas rekomendasi.
+ */
 final class InventoryRules
 {
+    /**
+     * Menghitung batas Safety Stock (SS), Minimum (MIN), Maximum (MAX), posisi persediaan (IP),
+     * status stok, serta kuantitas usulan pemesanan (Q) menggunakan aritmetika rasional presisi tinggi.
+     *
+     * @param  array<int, int>  $daily  Daftar pemakaian layanan harian pada hari yang valid
+     * @return array<string, mixed>
+     */
     public static function minMax(array $daily, int|string|null $lead, int|string|null $review, ?int $available, int $outstanding, ?string $quality): array
     {
         $n = count($daily);
@@ -50,6 +61,12 @@ final class InventoryRules
         ];
     }
 
+    /**
+     * Mengklasifikasikan pergerakan obat (Fast, Slow, Non-Moving, atau Unclassified)
+     * berdasarkan rasio frekuensi hari pengeluaran (F) terhadap hari stok tersedia (H).
+     *
+     * @return array<string, mixed>
+     */
     public static function fsn(int $period, int $available, int $frequency, int $minimum, string|int $threshold, ?string $quality): array
     {
         $reason = $quality ?? match (true) {
@@ -72,6 +89,9 @@ final class InventoryRules
         ];
     }
 
+    /**
+     * Menentukan tingkat peringatan kedaluwarsa berdasarkan sisa hari (DTE) terhadap ambang parameter aktif.
+     */
     public static function dte(int $days, int $critical = 30, int $high = 60, int $early = 90): string
     {
         return match (true) {
@@ -84,6 +104,9 @@ final class InventoryRules
         };
     }
 
+    /**
+     * Menentukan tingkat prioritas peninjauan batch berdasarkan gabungan keparahan DTE dan kelas FSN obat.
+     */
     public static function batchPriority(string $severity, string $fsn): string
     {
         return match (true) {
@@ -100,6 +123,11 @@ final class InventoryRules
         };
     }
 
+    /**
+     * Menyusun prioritas (1–4) dan narasi rekomendasi tindak lanjut dari kombinasi status Min-Max, FSN, Q, dan OO.
+     *
+     * @return array{priority: int, reason: string}
+     */
     public static function recommendation(string $status, string $fsn, ?int $q, int $outstanding): array
     {
         [$priority, $reason] = match (true) {

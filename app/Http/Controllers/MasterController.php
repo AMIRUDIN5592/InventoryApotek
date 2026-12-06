@@ -21,8 +21,16 @@ use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Password;
 use Illuminate\Validation\ValidationException;
 
+/**
+ * Controller manajemen Master Data (Obat, Kategori, Satuan, Distributor),
+ * konfirmasi cakupan histori obat, dan manajemen akun pengguna.
+ */
 class MasterController extends Controller
 {
+    /**
+     * Menampilkan daftar master data per tab (`medicines`, `categories`, `units`, `suppliers`)
+     * serta melayani respons JSON DataTables server-side saat parameter `dt=1` dikirim.
+     */
     public function index(Request $request): View|JsonResponse
     {
         $section = $request->query('section', 'medicines');
@@ -141,6 +149,9 @@ class MasterController extends Controller
         ]);
     }
 
+    /**
+     * Menampilkan formulir tambah atau ubah data master sesuai section yang dipilih.
+     */
     public function form(string $section, ?int $id = null): View
     {
         $model = $this->model($section);
@@ -151,6 +162,10 @@ class MasterController extends Controller
         ]);
     }
 
+    /**
+     * Memvalidasi dan menyimpan data master (termasuk sinkronisasi konversi satuan & distributor obat),
+     * menaikkan nomor revisi obat, menyegarkan peringatan dini, serta mencatat log audit.
+     */
     public function store(Request $request, string $section, ?int $id = null): RedirectResponse
     {
         $model = $this->model($section);
@@ -198,6 +213,9 @@ class MasterController extends Controller
         return redirect()->route('master.index', ['section' => $section])->with('success', 'Data master tersimpan.');
     }
 
+    /**
+     * Mengonfirmasi cakupan histori prospektif obat atau mencatat/menutup tanggal kekosongan histori (`history_gaps`).
+     */
     public function coverage(Request $request, Medicine $medicine): RedirectResponse
     {
         $data = $request->validate(['source' => 'required|string|max:500', 'gap' => 'nullable|date_format:Y-m-d|before:today']);
@@ -225,6 +243,10 @@ class MasterController extends Controller
         return back()->with('success', 'Status cakupan histori tersimpan.');
     }
 
+    /**
+     * Menampilkan daftar akun pengguna beserta formulir tambah/ubah akun,
+     * dan melayani respons JSON DataTables server-side saat `dt=1`.
+     */
     public function users(Request $request): View|JsonResponse
     {
         if ($request->boolean('dt')) {
@@ -253,6 +275,10 @@ class MasterController extends Controller
         ]);
     }
 
+    /**
+     * Menyimpan akun pengguna baru atau perubahan peran/kata sandi/status aktif,
+     * sekaligus memutus sesi aktif jika akun dinonaktifkan atau kata sandi direset.
+     */
     public function saveUser(Request $request): RedirectResponse
     {
         $id = $request->integer('id') ?: null;
@@ -282,6 +308,11 @@ class MasterController extends Controller
         return redirect()->route('users')->with('success', 'Akun tersimpan.');
     }
 
+    /**
+     * Memetakan nama section URL ke nama kelas model Eloquent terkait.
+     *
+     * @return class-string<Category|Medicine|Supplier|Unit>
+     */
     private function model(string $section): string
     {
         return match ($section) {

@@ -14,8 +14,19 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
+/**
+ * Buku besar persediaan (Stock Ledger) yang menjamin integritas mutasi stok:
+ * alokasi pengeluaran FEFO (First Expired First Out), konversi satuan kemasan,
+ * validasi penerimaan PO, pembalikan transaksi (reversal), perubahan kelayakan batch, dan persetujuan stock opname.
+ */
 final class StockLedger
 {
+    /**
+     * Menghitung pratinjau konversi satuan dasar dan simulasi alokasi batch FEFO sebelum draft diposting.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array{factor: int, quantity: int, allocations: array<int, array{id: int, number: string, expires_on: string, quantity: int}>}
+     */
     public function preview(Medicine $medicine, array $data, string $type): array
     {
         $factor = $this->factor($medicine, (int) $data['unit_id']);
@@ -42,6 +53,10 @@ final class StockLedger
         return compact('factor', 'quantity', 'allocations');
     }
 
+    /**
+     * Memposting dokumen draft mutasi secara atomik & idempoten dengan row-level locking
+     * agar saldo batch, alokasi FEFO, dan penerimaan PO tetap konsisten.
+     */
     public function post(Movement $draft, int $actor): Movement
     {
         return DB::transaction(function () use ($draft, $actor): Movement {
@@ -75,6 +90,13 @@ final class StockLedger
         }, 5);
     }
 
+    /**
+     * Memproses mutasi masuk (`receipt` / `opening`): membuat/memvalidasi batch, memperbarui progres PO,
+     * mencegah duplikasi faktur melalui `receipt_key`, dan mencatat baris ledger.
+     *
+     * @param  array<string, mixed>  $data
+     * @param  array<string, mixed>  $preview
+     */
     private function receive(Movement $movement, Medicine $medicine, array $data, array $preview): void
     {
         if ($movement->type === 'opening') {
@@ -121,6 +143,9 @@ final class StockLedger
         $this->apply($movement, $batch, $preview['quantity'], $data['unit_id'], $preview['factor'], $line?->id);
     }
 
+    /**
+     * Menerapkan perubahan saldo (`delta`) pada satu batch dan membuat baris `MovementLine` yang immutable.
+     */
     public function apply(Movement $movement, Batch $batch, int $delta, int $unit, int $factor, ?int $purchaseLine = null): MovementLine
     {
         $before = $batch->balance;
@@ -134,6 +159,10 @@ final class StockLedger
         ]);
     }
 
+    /**
+     * Membalikkan dokumen mutasi yang sudah diposting dengan menerbitkan dokumen `reversal` baru
+     * (menjaga jejak audit), mengarantina batch hasil pembalikan pengeluaran, serta memulihkan sisa PO bila terkait.
+     */
     public function reverse(Movement $original, int $actor, string $reason): void
     {
         DB::transaction(function () use ($original, $actor, $reason): void {
@@ -170,6 +199,9 @@ final class StockLedger
         }, 5);
     }
 
+    /**
+     * Memperbarui status kelayakan batch (`eligible`, `quarantine`, `damaged`, `blocked`) dan mencatat histori eventnya.
+     */
     public function changeBatch(Batch $batch, string $status, int $actor, string $reason): void
     {
         DB::transaction(function () use ($batch, $status, $actor, $reason): void {
@@ -181,6 +213,9 @@ final class StockLedger
         }, 5);
     }
 
+    /**
+     * Menyimpan perubahan status kelayakan batch beserta entri kronologis di tabel `batch_events`.
+     */
     private function setStatus(Batch $batch, string $status, int $actor, string $reason): void
     {
         $batch->update(['status' => $status]);
@@ -190,6 +225,10 @@ final class StockLedger
         ]);
     }
 
+    /**
+     * Menyetujui sesi stock opname: memverifikasi tidak ada mutasi setelah cutoff, lalu memposting
+     * dokumen penyesuaian (`adjustment`) untuk setiap batch yang berselisih.
+     */
     public function approveOpname(Opname $opname, int $actor, string $reason): void
     {
         DB::transaction(function () use ($opname, $actor, $reason): void {
@@ -218,6 +257,9 @@ final class StockLedger
         }, 5);
     }
 
+    /**
+     * Membuat dokumen mutasi yang langsung berstatus `posted` (digunakan untuk opname, pembalikan, atau inisialisasi).
+     */
     public function direct(string $type, int $actor, string $reference, string $reason, ?int $original = null): Movement
     {
         return Movement::create([
@@ -226,6 +268,11 @@ final class StockLedger
         ]);
     }
 
+    /**
+     * Menandai revisi data obat berubah, mencatat log audit, dan memperbarui peringatan dini obat terkait.
+     *
+     * @param  array<string, mixed>  $details
+     */
     public function changed(Medicine $medicine, string $event, string $subject, array $details, int $actor): void
     {
         $medicine->increment('revision');
@@ -233,6 +280,9 @@ final class StockLedger
         app(InventoryAnalysis::class)->refreshAlerts($medicine);
     }
 
+    /**
+     * Mencari faktor konversi satuan input terhadap satuan dasar obat (1 jika sudah satuan dasar).
+     */
     private function factor(Medicine $medicine, int $unit): int
     {
         if ($unit === $medicine->unit_id) {
@@ -244,6 +294,9 @@ final class StockLedger
         return $factor;
     }
 
+    /**
+     * Helper validasi aturan domain: melempar `ValidationException` jika kondisi tidak terpenuhi.
+     */
     private function require(bool $condition, string $field, string $message): void
     {
         if (! $condition) {

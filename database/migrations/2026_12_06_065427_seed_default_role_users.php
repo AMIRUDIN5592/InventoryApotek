@@ -4,10 +4,14 @@ use Illuminate\Database\Migrations\Migration;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 
+/**
+ * Migrasi data akun login bawaan untuk semua peran (`admin`, `petugas`/`clerk`, `apoteker`/`pharmacist`, dan `simulasi`)
+ * dengan kata sandi standar `123456` agar siap pakai langsung setelah `php artisan migrate`.
+ */
 return new class extends Migration
 {
     /**
-     * Run the migrations.
+     * Menambahkan atau memperbarui akun default semua peran secara idempoten (aman untuk MySQL maupun SQLite).
      */
     public function up(): void
     {
@@ -69,7 +73,7 @@ return new class extends Migration
     }
 
     /**
-     * Reverse the migrations.
+     * Menghapus akun default bawaan saat migrasi di-rollback.
      */
     public function down(): void
     {

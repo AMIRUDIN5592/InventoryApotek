@@ -44,4 +44,43 @@ class DefaultRoleUsersMigrationTest extends TestCase
             $this->assertGuest();
         }
     }
+
+    public function test_admin_role_has_full_access_to_all_permissions_and_system_pages(): void
+    {
+        $admin = User::query()->where('username', 'admin')->firstOrFail();
+        $this->assertSame(['admin'], $admin->roles);
+
+        foreach (['master', 'operate', 'draft', 'approve', 'analyze', 'audit', 'configure', 'export'] as $permission) {
+            $this->assertTrue($admin->can($permission), "Admin must have [{$permission}] permission.");
+        }
+
+        $this->actingAs($admin);
+
+        foreach ([
+            route('dashboard'),
+            route('master.index'),
+            route('master.form', 'medicines'),
+            route('users'),
+            route('inventory.index'),
+            route('inventory.form'),
+            route('batches'),
+            route('opname.index'),
+            route('opname.form'),
+            route('purchase.index'),
+            route('purchase.form'),
+            route('analysis.index', 'min-max'),
+            route('analysis.index', 'fsn'),
+            route('analysis.index', 'rekomendasi'),
+            route('analysis.sensitivity'),
+            route('alerts'),
+            route('settings'),
+            route('audit'),
+            route('reports'),
+        ] as $url) {
+            $this->get($url)->assertOk();
+        }
+
+        $this->post(route('analysis.calculate'))->assertRedirect()->assertSessionHasNoErrors();
+        $this->get(route('reports.export', ['type' => 'stock']))->assertOk()->assertDownload();
+    }
 }

@@ -11,13 +11,23 @@ use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
+/**
+ * Controller autentikasi pengguna (tampilan login, verifikasi kredensial dengan rate limiter, dan logout).
+ */
 class AuthController extends Controller
 {
+    /**
+     * Menampilkan halaman formulir masuk (`/masuk`).
+     */
     public function show(): View
     {
         return view('auth.login');
     }
 
+    /**
+     * Memverifikasi identitas (username atau email) dan kata sandi pengguna aktif,
+     * menerapkan batas percobaan login (rate limiting), meregenerasi sesi, dan mencatat log audit.
+     */
     public function login(Request $request): RedirectResponse
     {
         $data = $request->validate(['identity' => 'required|string|max:200', 'password' => 'required|string|max:1000']);
@@ -40,6 +50,9 @@ class AuthController extends Controller
         return redirect()->intended(route('dashboard'));
     }
 
+    /**
+     * Mencatat log logout, mengeluarkan sesi pengguna, dan mengembalikan ke halaman masuk.
+     */
     public function logout(Request $request): RedirectResponse
     {
         Audit::record('logout', 'users:'.$request->user()->id);

@@ -7,8 +7,19 @@ use App\Models\Medicine;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 
+/**
+ * Layanan rekonstruksi histori persediaan harian per obat langsung dari ledger mutasi,
+ * peristiwa perubahan kelayakan batch (`batch_events`), dan catatan kekosongan data (`history_gaps`).
+ */
 final class StockHistory
 {
+    /**
+     * Mengambil seluruh data mentah (batch, mutasi terposting, event kelayakan, dan gap histori)
+     * secara massal untuk sekumpulan ID obat guna menghindari query N+1.
+     *
+     * @param  array<int, int>  $medicineIds
+     * @return array<string, mixed>
+     */
     public function sources(array $medicineIds, CarbonImmutable $start, CarbonImmutable $end): array
     {
         $batches = Batch::query()->whereIn('medicine_id', $medicineIds)->get();
@@ -26,6 +37,13 @@ final class StockHistory
         return ['batches' => $batches->groupBy('medicine_id'), 'movements' => $movements, 'statuses' => $statuses, 'gaps' => $gaps];
     }
 
+    /**
+     * Menyusun deret waktu harian (saldo awal, saldo akhir layak, saldo fisik, ketersediaan intrahari,
+     * dan pengeluaran layanan) serta memverifikasi rekonsiliasi saldo batch terhadap ledger.
+     *
+     * @param  array<string, mixed>|null  $sources
+     * @return array<string, mixed>
+     */
     public function collect(Medicine $medicine, CarbonImmutable $start, CarbonImmutable $end, ?array $sources = null): array
     {
         $sources ??= $this->sources([$medicine->id], $start, $end);

@@ -7,10 +7,15 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
+/**
+ * Layanan pembantu DataTables 2 Server-Side untuk menghasilkan respons JSON standar
+ * (`draw`, `recordsTotal`, `recordsFiltered`, `data`) beserta helper rendering HTML yang aman dari XSS.
+ */
 class ServerDataTable
 {
     /**
-     * Build a DataTables 2 server-side JSON response from an Eloquent query.
+     * Memproses parameter paginasi, pencarian, dan pengurutan dari request DataTables server-side
+     * menggunakan daftar kolom urutan tervalidasi (allowlist) agar aman dari SQL injection.
      *
      * @param  array<int, string|Closure(Builder, string): void|null>  $orderable
      * @param  Closure(Builder, string): void|null  $searchable
@@ -79,6 +84,9 @@ class ServerDataTable
         ]);
     }
 
+    /**
+     * Merender komponen HTML badge status yang identik dengan Blade `<x-badge>`.
+     */
     public static function badge(?string $value, ?string $label = null): string
     {
         $slug = e($value ?? 'muted');
@@ -87,11 +95,17 @@ class ServerDataTable
         return '<span class="badge badge-'.$slug.'"><i aria-hidden="true"></i>'.$text.'</span>';
     }
 
+    /**
+     * Meng-escape nilai menjadi teks HTML yang aman dari serangan XSS.
+     */
     public static function esc(mixed $value): string
     {
         return e((string) ($value ?? ''));
     }
 
+    /**
+     * Merender tombol tautan ikon panah kanan (chevron) menuju halaman rincian baris.
+     */
     public static function chevronLink(string $url, string $ariaLabel): string
     {
         return '<a class="icon-button" href="'.e($url).'" aria-label="'.e($ariaLabel).'"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></a>';
