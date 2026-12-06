@@ -27,15 +27,28 @@ class InventoryController extends Controller
 {
     public function index(Request $request): View
     {
-        $filters = $request->validate(['type' => ['nullable', Rule::in(array_keys(InventoryLabels::TYPES))], 'q' => 'nullable|string|max:120', 'medicine' => 'nullable|integer', 'from' => 'nullable|date_format:Y-m-d', 'to' => 'nullable|date_format:Y-m-d']);
+        $filters = $request->validate([
+            'type' => ['nullable', Rule::in(array_keys(InventoryLabels::TYPES))],
+            'q' => 'nullable|string|max:120',
+            'medicine' => 'nullable|integer',
+            'supplier_id' => 'nullable|integer',
+            'from' => 'nullable|date_format:Y-m-d',
+            'to' => 'nullable|date_format:Y-m-d',
+        ]);
         $query = Movement::with(['user', 'supplier'])->withCount('lines')->latest('id')
             ->when($filters['type'] ?? null, fn ($query, $type) => $query->where('type', $type))
             ->when($filters['q'] ?? null, fn ($query, $search) => $query->where('reference', 'like', '%'.$search.'%'))
             ->when($filters['medicine'] ?? null, fn ($query, $medicine) => $query->whereHas('lines', fn ($lines) => $lines->where('medicine_id', $medicine)))
+            ->when($filters['supplier_id'] ?? null, fn ($query, $supplier) => $query->where('supplier_id', $supplier))
             ->when($filters['from'] ?? null, fn ($query, $date) => $query->where('occurred_at', '>=', $date.' 00:00:00'))
             ->when($filters['to'] ?? null, fn ($query, $date) => $query->where('occurred_at', '<=', $date.' 23:59:59.999999'));
 
-        return view('inventory.index', ['entries' => $query->paginate(15)->withQueryString(), 'filters' => $filters]);
+        return view('inventory.index', [
+            'entries' => $query->paginate(15)->withQueryString(),
+            'filters' => $filters,
+            'medicines' => Medicine::orderBy('name')->get(['id', 'code', 'name']),
+            'suppliers' => Supplier::orderBy('name')->get(['id', 'name']),
+        ]);
     }
 
     public function form(): View
@@ -144,7 +157,11 @@ class InventoryController extends Controller
             ->when($filters['q'] ?? null, fn ($query, $search) => $query->where(fn ($query) => $query->where('number', 'like', '%'.$search.'%')
                 ->orWhereHas('medicine', fn ($query) => $query->where('name', 'like', '%'.$search.'%'))));
 
-        return view('inventory.batches', ['batches' => $query->orderBy('expires_on')->orderBy('id')->paginate(15)->withQueryString(), 'parameter' => $parameter]);
+        return view('inventory.batches', [
+            'batches' => $query->orderBy('expires_on')->orderBy('id')->paginate(15)->withQueryString(),
+            'parameter' => $parameter,
+            'medicines' => Medicine::orderBy('name')->get(['id', 'code', 'name']),
+        ]);
     }
 
     public function batch(Batch $batch): View

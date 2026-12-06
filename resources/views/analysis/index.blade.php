@@ -23,7 +23,7 @@
             <label class="search-field">Pencarian<input type="search" name="q" value="{{ request('q') }}" placeholder="Cari kode atau nama obat"></label>
             @if($mode !== 'fsn')<label>Status stok<select name="status"><option value="">Semua status</option>@foreach(L::STOCK as $key => $name)<option value="{{ $key }}" @selected(request('status') === $key)>{{ $name }}</option>@endforeach</select></label>@endif
             @if($mode !== 'min-max')<label>Kategori FSN<select name="fsn"><option value="">Semua kategori</option>@foreach(L::FSN as $key => $name)<option value="{{ $key }}" @selected(request('fsn') === $key)>{{ $name }}</option>@endforeach</select></label>@endif
-            <label>Snapshot<select name="run"><option value="">Terbaru</option>@foreach($runs as $option)<option value="{{ $option->id }}" @selected(request('run') == $option->id)>#{{ $option->id }} · {{ $option->end_on->format('d/m/Y') }}</option>@endforeach</select></label>
+            <label class="filter-relation">Snapshot<select name="run"><option value="">Terbaru</option>@foreach($runs as $option)<option value="{{ $option->id }}" @selected(request('run') == $option->id)>#{{ $option->id }} · {{ $option->end_on->format('d/m/Y') }}</option>@endforeach</select></label>
             <label>Urutkan<select name="order"><option value="priority">Prioritas</option><option value="qty" @selected(request('order') === 'qty')>Q terbesar</option><option value="name" @selected(request('order') === 'name')>Nama obat</option></select></label>
             <button class="button"><x-icon name="search" :size="15"/> Terapkan</button>
         </form>

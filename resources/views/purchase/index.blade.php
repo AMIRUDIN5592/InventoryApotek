@@ -4,7 +4,12 @@
         @can('draft')<a class="button primary" href="{{ route('purchase.form') }}"><x-icon name="plus" :size="17"/> Buat pesanan</a>@endcan
     </x-page-heading>
     <section class="panel">
-        <form class="filterbar"><label class="search-field">Nomor PO<input type="search" name="q" value="{{ request('q') }}" placeholder="Cari nomor pesanan"></label><label>Status<select name="status"><option value="">Semua status</option>@foreach(L::ORDER as $key => $label)<option value="{{ $key }}" @selected(request('status') === $key)>{{ $label }}</option>@endforeach</select></label><button class="button"><x-icon name="search" :size="15"/> Terapkan</button></form>
+        <form class="filterbar" method="get">
+            <label class="search-field">Nomor PO<input type="search" name="q" value="{{ request('q') }}" placeholder="Cari nomor pesanan"></label>
+            <label class="filter-relation">Distributor<select name="supplier_id"><option value="">Semua distributor</option>@foreach($suppliers as $supplier)<option value="{{ $supplier->id }}" @selected(request('supplier_id') == $supplier->id)>{{ $supplier->name }}</option>@endforeach</select></label>
+            <label>Status<select name="status"><option value="">Semua status</option>@foreach(L::ORDER as $key => $label)<option value="{{ $key }}" @selected(request('status') === $key)>{{ $label }}</option>@endforeach</select></label>
+            <button class="button"><x-icon name="search" :size="15"/> Terapkan</button>
+        </form>
         @if($orders->isEmpty())<x-empty title="Pesanan tidak ditemukan" icon="cart"/>
         @else <div class="table-wrap"><table><thead><tr><th>Nomor PO</th><th>Distributor</th><th>ETA</th><th class="numeric">Baris obat</th><th>Status</th></tr></thead><tbody>
             @foreach($orders as $order)<tr><td><a href="{{ route('purchase.show', $order) }}"><strong>{{ $order->number }}</strong></a></td><td>{{ $order->supplier->name }}</td><td>{{ $order->eta?->format('d/m/Y') ?? '—' }} @if($order->eta?->isBefore(today()) && in_array($order->status, ['sent','partial'], true))<small><x-badge value="critical" label="Terlambat"/></small>@endif</td><td class="numeric">{{ $order->lines_count }}</td><td><x-badge :value="$order->status"/></td></tr>@endforeach

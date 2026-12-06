@@ -11,6 +11,10 @@
         <form class="filterbar" method="get" action="{{ route('master.index') }}">
             <input type="hidden" name="section" value="{{ $section }}">
             <label class="search-field">Pencarian<input type="search" name="q" value="{{ request('q') }}" placeholder="Cari kode atau nama"></label>
+            @if($section === 'medicines')
+                <label class="filter-relation">Kategori<select name="category_id"><option value="">Semua kategori</option>@foreach($categories as $category)<option value="{{ $category->id }}" @selected(request('category_id') == $category->id)>{{ $category->name }}</option>@endforeach</select></label>
+                <label class="filter-relation">Distributor utama<select name="supplier_id"><option value="">Semua distributor</option>@foreach($suppliers as $supplier)<option value="{{ $supplier->id }}" @selected(request('supplier_id') == $supplier->id)>{{ $supplier->name }}</option>@endforeach</select></label>
+            @endif
             <label>Status<select name="active"><option value="">Semua status</option><option value="1" @selected(request('active') === '1')>Aktif</option><option value="0" @selected(request('active') === '0')>Nonaktif</option></select></label>
             <button class="button"><x-icon name="search" :size="15"/> Terapkan</button>
         </form>

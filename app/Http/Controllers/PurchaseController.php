@@ -23,12 +23,20 @@ class PurchaseController extends Controller
 {
     public function index(Request $request): View
     {
-        $data = $request->validate(['status' => ['nullable', Rule::in(array_keys(InventoryLabels::ORDER))], 'q' => 'nullable|string|max:100']);
+        $data = $request->validate([
+            'status' => ['nullable', Rule::in(array_keys(InventoryLabels::ORDER))],
+            'supplier_id' => 'nullable|integer',
+            'q' => 'nullable|string|max:100',
+        ]);
         $orders = PurchaseOrder::query()->with('supplier')->withCount('lines')->latest('id')
             ->when($data['status'] ?? null, fn ($query, $status) => $query->where('status', $status))
+            ->when($data['supplier_id'] ?? null, fn ($query, $supplier) => $query->where('supplier_id', $supplier))
             ->when($data['q'] ?? null, fn ($query, $search) => $query->where('number', 'like', '%'.$search.'%'));
 
-        return view('purchase.index', ['orders' => $orders->paginate(15)->withQueryString()]);
+        return view('purchase.index', [
+            'orders' => $orders->paginate(15)->withQueryString(),
+            'suppliers' => Supplier::orderBy('name')->get(['id', 'name']),
+        ]);
     }
 
     public function form(Request $request): View

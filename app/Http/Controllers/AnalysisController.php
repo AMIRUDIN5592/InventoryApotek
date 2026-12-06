@@ -10,6 +10,7 @@ use App\Models\Medicine;
 use App\Models\Movement;
 use App\Models\Parameter;
 use App\Models\PurchaseOrder;
+use App\Models\User;
 use App\Services\Audit;
 use App\Services\InventoryAnalysis;
 use App\Services\InventoryLabels;
@@ -191,9 +192,14 @@ class AnalysisController extends Controller
 
     public function audit(Request $request): View
     {
-        $data = $request->validate(['q' => 'nullable|string|max:100']);
-        $entries = AuditLog::with('user')->latest('id')->when($data['q'] ?? null, fn ($query, $q) => $query->where('action', 'like', '%'.$q.'%'));
+        $data = $request->validate(['q' => 'nullable|string|max:100', 'user_id' => 'nullable|integer']);
+        $entries = AuditLog::with('user')->latest('id')
+            ->when($data['q'] ?? null, fn ($query, $q) => $query->where('action', 'like', '%'.$q.'%'))
+            ->when($data['user_id'] ?? null, fn ($query, $userId) => $query->where('user_id', $userId));
 
-        return view('analysis.audit', ['entries' => $entries->paginate(20)->withQueryString()]);
+        return view('analysis.audit', [
+            'entries' => $entries->paginate(20)->withQueryString(),
+            'users' => User::orderBy('name')->get(['id', 'name', 'username']),
+        ]);
     }
 }

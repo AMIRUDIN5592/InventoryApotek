@@ -4,8 +4,9 @@
     <section class="panel">
         <form method="get" class="filterbar">
             <label class="search-field">Pencarian<input type="search" name="q" value="{{ request('q') }}" placeholder="Cari obat atau nomor batch"></label>
+            <label class="filter-relation">Obat<select name="medicine"><option value="">Semua obat</option>@foreach($medicines as $medicine)<option value="{{ $medicine->id }}" @selected(request('medicine') == $medicine->id)>{{ $medicine->name }} · {{ $medicine->code }}</option>@endforeach</select></label>
             <label>Kelayakan<select name="status"><option value="">Semua status</option>@foreach(L::BATCH as $key => $label)<option value="{{ $key }}" @selected(request('status') === $key)>{{ $label }}</option>@endforeach</select></label>
-            @if(request('medicine'))<input type="hidden" name="medicine" value="{{ request('medicine') }}">@endif<button class="button"><x-icon name="search" :size="15"/> Terapkan</button>
+            <button class="button"><x-icon name="search" :size="15"/> Terapkan</button>
         </form>
         @if($batches->isEmpty())<x-empty title="Batch tidak ditemukan"/>
         @else

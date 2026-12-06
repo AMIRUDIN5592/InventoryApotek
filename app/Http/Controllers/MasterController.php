@@ -28,6 +28,12 @@ class MasterController extends Controller
         $query = $this->model($section)::query();
         if ($section === 'medicines') {
             $query->with(['category', 'unit', 'supplier'])->withSum('batches as physical', 'balance');
+            if ($request->filled('category_id')) {
+                $query->where('category_id', $request->integer('category_id'));
+            }
+            if ($request->filled('supplier_id')) {
+                $query->where('supplier_id', $request->integer('supplier_id'));
+            }
         }
         if ($search = trim($request->string('q')->limit(120)->toString())) {
             $query->where(fn ($query) => $query->where('name', 'like', '%'.$search.'%')->orWhere('code', 'like', '%'.$search.'%'));
@@ -36,7 +42,12 @@ class MasterController extends Controller
             $query->where('active', $request->boolean('active'));
         }
 
-        return view('master.index', ['section' => $section, 'entries' => $query->orderBy('name')->orderBy('id')->paginate(15)->withQueryString()]);
+        return view('master.index', [
+            'section' => $section,
+            'entries' => $query->orderBy('name')->orderBy('id')->paginate(15)->withQueryString(),
+            'categories' => $section === 'medicines' ? Category::orderBy('name')->get(['id', 'name']) : collect(),
+            'suppliers' => $section === 'medicines' ? Supplier::orderBy('name')->get(['id', 'name']) : collect(),
+        ]);
     }
 
     public function form(string $section, ?int $id = null): View

@@ -21,13 +21,21 @@ class DemoInventorySeeder extends Seeder
 {
     public function run(): void
     {
-        if (! app()->isLocal() || ! config('inventory.simulation') || Medicine::query()->exists() || User::query()->exists()) {
+        if (! app()->isLocal() || ! config('inventory.simulation') || Medicine::query()->exists()) {
             throw new RuntimeException('Seeder simulasi hanya dijalankan pada instalasi lokal yang kosong dan berlabel simulasi.');
         }
-        $password = Str::password(22, symbols: false);
+        $password = '123456';
         $actor = DB::transaction(function () use ($password): User {
-            $actor = User::create(['name' => 'Operator Simulasi', 'username' => 'simulasi', 'email' => 'simulasi@example.test',
-                'password' => $password, 'roles' => ['admin', 'clerk', 'pharmacist'], 'active' => true]);
+            $actor = User::updateOrCreate(
+                ['username' => 'simulasi'],
+                [
+                    'name' => 'Operator Simulasi',
+                    'email' => 'simulasi@example.test',
+                    'password' => $password,
+                    'roles' => ['admin', 'clerk', 'pharmacist'],
+                    'active' => true,
+                ]
+            );
             $units = [];
             foreach (['TAB' => 'Tablet', 'KAP' => 'Kapsul', 'BTL' => 'Botol', 'TUB' => 'Tube', 'BOX' => 'Box', 'STR' => 'Strip'] as $code => $name) {
                 $units[$code] = Unit::create(compact('code', 'name'));
