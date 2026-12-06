@@ -89,7 +89,9 @@ const select2Language = {
 function initSelect2(root = document) {
     if (!window.jQuery || !window.jQuery.fn?.select2) return;
     const $ = window.jQuery;
-    root.querySelectorAll('select:not([data-no-select2])').forEach(select => {
+    let seq = Number(document.body.dataset.select2Seq || 0);
+    root.querySelectorAll('select:not([data-no-select2]):not(.dt-input)').forEach(select => {
+        if (select.closest('.dt-container')) return;
         const $select = $(select);
         if ($select.hasClass('select2-hidden-accessible')) return;
         const emptyOption = Array.from(select.options).find(option => option.value === '');
@@ -114,10 +116,29 @@ function initSelect2(root = document) {
             },
         });
 
+        // Prevent wrapping <label> from activating the hidden native <select> popup (macOS/Safari/Chrome).
+        const label = select.closest('label');
+        const container = $select.data('select2')?.$container?.[0];
+        if (label && container) {
+            seq += 1;
+            const targetId = container.id || `s2-wrap-${seq}`;
+            container.id = targetId;
+            label.setAttribute('for', targetId);
+            if (!label.dataset.select2LabelBound) {
+                label.dataset.select2LabelBound = 'true';
+                label.addEventListener('click', event => {
+                    if (event.target.closest('.select2-container')) return;
+                    event.preventDefault();
+                    if (!select.disabled) $select.select2('open');
+                });
+            }
+        }
+
         $select.on('select2:select select2:unselect select2:clear', () => {
             select.dispatchEvent(new Event('change', { bubbles: true }));
         });
     });
+    document.body.dataset.select2Seq = String(seq);
 }
 
 if (window.jQuery) {
@@ -128,6 +149,123 @@ if (window.jQuery) {
 }
 
 initSelect2(document);
+
+const dataTableLanguage = {
+    emptyTable: 'Tidak ada data yang tersedia',
+    info: 'Menampilkan _START_–_END_ dari _TOTAL_ data',
+    infoEmpty: 'Menampilkan 0 data',
+    infoFiltered: '(disaring dari _MAX_ total data)',
+    lengthMenu: 'Tampilkan _MENU_ data',
+    loadingRecords: 'Memuat data…',
+    processing: 'Memuat data…',
+    search: 'Cari cepat:',
+    searchPlaceholder: 'Ketik kata kunci…',
+    zeroRecords: 'Data tidak ditemukan',
+    paginate: {
+        first: 'Awal',
+        last: 'Akhir',
+        next: 'Berikutnya',
+        previous: 'Sebelumnya',
+    },
+};
+
+function initDataTables() {
+    if (!window.jQuery || !window.jQuery.fn?.DataTable) return;
+    const $ = window.jQuery;
+
+    document.querySelectorAll('table[data-dt-server]').forEach(table => {
+        if ($.fn.DataTable.isDataTable(table)) return;
+        const url = table.dataset.dtServer;
+        const total = Number(table.dataset.dtTotal ?? 0);
+        const filtered = Number(table.dataset.dtFiltered ?? total);
+        const pageLength = Number(table.dataset.dtLength ?? 15);
+        const panel = table.closest('.panel');
+        const filterForm = panel?.querySelector('form.filterbar');
+        const fullReloadOnFilter = filterForm?.hasAttribute('data-dt-full-reload') ?? false;
+
+        const columnDefs = Array.from(table.querySelectorAll('thead th')).map((th, index) => {
+            const def = { targets: index };
+            if (th.dataset.orderable === 'false') def.orderable = false;
+            const classes = [];
+            if (th.classList.contains('numeric')) classes.push('numeric');
+            if (th.dataset.cellClass) classes.push(...th.dataset.cellClass.split(' ').filter(Boolean));
+            if (classes.length) def.className = classes.join(' ');
+            return def;
+        });
+
+        const dt = $(table).DataTable({
+            serverSide: true,
+            processing: true,
+            deferLoading: [filtered, total],
+            pageLength,
+            lengthMenu: [10, 15, 25, 50, 100],
+            order: [],
+            autoWidth: false,
+            columnDefs,
+            language: dataTableLanguage,
+            ajax: {
+                url,
+                type: 'GET',
+                data: payload => {
+                    payload.dt = 1;
+                    if (filterForm) {
+                        const formData = new FormData(filterForm);
+                        for (const [key, value] of formData.entries()) {
+                            payload[key] = value;
+                        }
+                    }
+                },
+            },
+        });
+
+        panel?.classList.add('dt-ready');
+
+        if (filterForm && !fullReloadOnFilter) {
+            filterForm.addEventListener('submit', event => {
+                event.preventDefault();
+                dt.ajax.reload();
+            });
+            filterForm.addEventListener('change', event => {
+                const target = event.target;
+                if (target.matches('select, input[type="date"]')) {
+                    if (target.hasAttribute('data-dt-reload-page')) {
+                        filterForm.submit();
+                        return;
+                    }
+                    dt.ajax.reload();
+                }
+            });
+        }
+    });
+
+    document.querySelectorAll('table[data-dt-client]').forEach(table => {
+        if ($.fn.DataTable.isDataTable(table)) return;
+        const rowCount = table.querySelectorAll('tbody tr').length;
+        const pageLength = Number(table.dataset.dtLength ?? 15);
+        const compact = table.dataset.dtClient === 'compact';
+        const columnDefs = Array.from(table.querySelectorAll('thead th')).map((th, index) => {
+            const def = { targets: index };
+            if (th.dataset.orderable === 'false') def.orderable = false;
+            if (th.classList.contains('numeric')) def.className = 'numeric';
+            return def;
+        });
+
+        $(table).DataTable({
+            serverSide: false,
+            paging: !compact && rowCount > pageLength,
+            searching: !compact,
+            info: !compact,
+            pageLength,
+            lengthMenu: [10, 15, 25, 50, 100],
+            order: [],
+            autoWidth: false,
+            columnDefs,
+            language: dataTableLanguage,
+        });
+    });
+}
+
+initDataTables();
 
 const movementForm = document.querySelector('[data-movement]');
 if (movementForm) {

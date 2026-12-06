@@ -12,10 +12,12 @@ use App\Services\Audit;
 use App\Services\InventoryAnalysis;
 use App\Services\InventoryLabels;
 use App\Services\InventoryRules;
+use App\Services\ServerDataTable;
 use App\Services\StockHistory;
 use Carbon\CarbonImmutable;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -26,14 +28,30 @@ class ReportController extends Controller
     public const REPORTS = ['stock' => 'Stok per tanggal', 'movement' => 'Mutasi dan kartu stok', 'opname' => 'Stock opname',
         'po' => 'Outstanding PO', 'minmax' => 'Min-Max Stock', 'fsn' => 'FSN Analysis', 'recommendation' => 'Rekomendasi', 'expiry' => 'Masa berlaku batch'];
 
-    public function index(Request $request, InventoryAnalysis $analysis): View
+    public function index(Request $request, InventoryAnalysis $analysis): View|JsonResponse
     {
         [$type, $data, $query, $run] = $this->dataset($request, $analysis);
+
+        if ($request->boolean('dt')) {
+            return ServerDataTable::respond(
+                $request,
+                $query ? clone $query : null,
+                $query,
+                $this->orderable($type),
+                $this->searchable($type),
+                fn ($record): array => array_map(
+                    fn ($cell): string => ServerDataTable::esc(is_float($cell) ? InventoryLabels::number($cell, 2) : ($cell ?? '—')),
+                    $this->row($type, $record, $data),
+                ),
+            );
+        }
+
+        $totalCount = $query ? (clone $query)->toBase()->getCountForPagination() : 0;
         $page = $query?->paginate(20)->withQueryString();
 
         return view('reports.index', [
             'report' => $type, 'filters' => $data, 'rows' => $page?->map(fn ($row) => $this->row($type, $row, $data)) ?? collect(),
-            'page' => $page, 'headers' => $this->headers($type), 'medicines' => Medicine::orderBy('name')->get(['id', 'code', 'name', 'coverage_from', 'coverage_source']),
+            'page' => $page, 'totalCount' => $totalCount, 'headers' => $this->headers($type), 'medicines' => Medicine::orderBy('name')->get(['id', 'code', 'name', 'coverage_from', 'coverage_source']),
             'run' => $run, 'stale' => $run ? $analysis->stale($run) : false,
         ]);
     }
@@ -161,5 +179,43 @@ class ReportController extends Controller
 
         return [$batch->medicine->name, $batch->number, $batch->balance, $batch->medicine->unit->name, $batch->expires_on->format('d/m/Y'),
             $dte, InventoryLabels::DTE[InventoryRules::dte($dte, $parameter->dte_critical, $parameter->dte_high, $parameter->dte_early)], InventoryLabels::label($batch->status)];
+    }
+
+    /**
+     * @return array<int, string|\Closure(Builder, string): void|null>
+     */
+    private function orderable(string $type): array
+    {
+        return match ($type) {
+            'stock' => [0 => 'code', 1 => 'name', 2 => 'physical', 3 => 'available', 5 => 'coverage_from'],
+            'movement' => [0 => 'id', 4 => 'balance_before', 5 => 'delta', 6 => 'balance_after'],
+            'opname' => [0 => 'id', 3 => 'system_balance', 4 => 'physical_balance'],
+            'po' => [3 => 'quantity', 4 => 'received'],
+            'minmax' => [2 => 'available', 3 => 'outstanding', 4 => 'position', 8 => 'recommended', 9 => 'stock_status'],
+            'fsn' => [5 => 'fsn'],
+            'recommendation' => [2 => 'recommended', 3 => 'stock_status', 4 => 'fsn', 5 => 'priority'],
+            'expiry' => [1 => 'number', 2 => 'balance', 4 => 'expires_on', 5 => 'expires_on', 7 => 'status'],
+            default => [],
+        };
+    }
+
+    private function searchable(string $type): \Closure
+    {
+        return function (Builder $query, string $term) use ($type): void {
+            match ($type) {
+                'stock' => $query->where(fn ($sub) => $sub->where('name', 'like', '%'.$term.'%')->orWhere('code', 'like', '%'.$term.'%')),
+                'movement' => $query->where(fn ($sub) => $sub->whereHas('medicine', fn ($m) => $m->where('name', 'like', '%'.$term.'%')->orWhere('code', 'like', '%'.$term.'%'))
+                    ->orWhereHas('batch', fn ($b) => $b->where('number', 'like', '%'.$term.'%'))
+                    ->orWhereHas('movement', fn ($m) => $m->where('reference', 'like', '%'.$term.'%'))),
+                'opname' => $query->where(fn ($sub) => $sub->whereHas('opname', fn ($o) => $o->where('number', 'like', '%'.$term.'%'))
+                    ->orWhereHas('batch', fn ($b) => $b->where('number', 'like', '%'.$term.'%')->orWhereHas('medicine', fn ($m) => $m->where('name', 'like', '%'.$term.'%')))),
+                'po' => $query->where(fn ($sub) => $sub->whereHas('medicine', fn ($m) => $m->where('name', 'like', '%'.$term.'%'))
+                    ->orWhereHas('purchaseOrder', fn ($po) => $po->where('number', 'like', '%'.$term.'%')->orWhereHas('supplier', fn ($s) => $s->where('name', 'like', '%'.$term.'%')))),
+                'minmax', 'fsn', 'recommendation' => $query->whereHas('medicine', fn ($m) => $m->where('name', 'like', '%'.$term.'%')->orWhere('code', 'like', '%'.$term.'%')),
+                'expiry' => $query->where(fn ($sub) => $sub->where('number', 'like', '%'.$term.'%')
+                    ->orWhereHas('medicine', fn ($m) => $m->where('name', 'like', '%'.$term.'%')->orWhere('code', 'like', '%'.$term.'%'))),
+                default => null,
+            };
+        };
     }
 }

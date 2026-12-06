@@ -9,8 +9,10 @@ use App\Models\Supplier;
 use App\Services\Audit;
 use App\Services\InventoryAnalysis;
 use App\Services\InventoryLabels;
+use App\Services\ServerDataTable;
 use App\Services\StockLedger;
 use Illuminate\Contracts\View\View;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -21,20 +23,54 @@ use Illuminate\Validation\ValidationException;
 
 class PurchaseController extends Controller
 {
-    public function index(Request $request): View
+    public function index(Request $request): View|JsonResponse
     {
         $data = $request->validate([
             'status' => ['nullable', Rule::in(array_keys(InventoryLabels::ORDER))],
             'supplier_id' => 'nullable|integer',
             'q' => 'nullable|string|max:100',
         ]);
-        $orders = PurchaseOrder::query()->with('supplier')->withCount('lines')->latest('id')
+        $baseQuery = PurchaseOrder::query();
+        $orders = PurchaseOrder::query()->with('supplier')->withCount('lines')
             ->when($data['status'] ?? null, fn ($query, $status) => $query->where('status', $status))
             ->when($data['supplier_id'] ?? null, fn ($query, $supplier) => $query->where('supplier_id', $supplier))
             ->when($data['q'] ?? null, fn ($query, $search) => $query->where('number', 'like', '%'.$search.'%'));
 
+        if ($request->boolean('dt')) {
+            return ServerDataTable::respond(
+                $request,
+                $baseQuery,
+                $orders,
+                [
+                    0 => 'number',
+                    1 => fn ($q, $dir) => $q->orderBy(Supplier::select('name')->whereColumn('suppliers.id', 'purchase_orders.supplier_id'), $dir),
+                    2 => 'eta',
+                    3 => 'lines_count',
+                    4 => 'status',
+                ],
+                fn ($q, string $term) => $q->where(fn ($sub) => $sub->where('number', 'like', '%'.$term.'%')
+                    ->orWhereHas('supplier', fn ($sup) => $sup->where('name', 'like', '%'.$term.'%'))),
+                function (PurchaseOrder $order): array {
+                    $eta = ServerDataTable::esc($order->eta?->format('d/m/Y') ?? '—');
+                    if ($order->eta?->isBefore(today()) && in_array($order->status, ['sent', 'partial'], true)) {
+                        $eta .= ' <small>'.ServerDataTable::badge('critical', 'Terlambat').'</small>';
+                    }
+
+                    return [
+                        '<a href="'.e(route('purchase.show', $order)).'"><strong>'.ServerDataTable::esc($order->number).'</strong></a>',
+                        ServerDataTable::esc($order->supplier->name),
+                        $eta,
+                        (string) $order->lines_count,
+                        ServerDataTable::badge($order->status),
+                    ];
+                },
+                fn ($q) => $q->latest('id'),
+            );
+        }
+
         return view('purchase.index', [
-            'orders' => $orders->paginate(15)->withQueryString(),
+            'orders' => $orders->latest('id')->paginate(15)->withQueryString(),
+            'totalCount' => $baseQuery->count(),
             'suppliers' => Supplier::orderBy('name')->get(['id', 'name']),
         ]);
     }

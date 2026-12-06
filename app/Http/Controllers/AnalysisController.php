@@ -15,7 +15,9 @@ use App\Services\Audit;
 use App\Services\InventoryAnalysis;
 use App\Services\InventoryLabels;
 use App\Services\InventoryRules;
+use App\Services\ServerDataTable;
 use Illuminate\Contracts\View\View;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -53,7 +55,7 @@ class AnalysisController extends Controller
         ]);
     }
 
-    public function index(Request $request, string $mode, InventoryAnalysis $analysis): View
+    public function index(Request $request, string $mode, InventoryAnalysis $analysis): View|JsonResponse
     {
         abort_unless(in_array($mode, ['min-max', 'fsn', 'rekomendasi'], true), 404);
         $filters = $request->validate(['q' => 'nullable|string|max:120', 'run' => 'nullable|integer|exists:analysis_runs,id',
@@ -61,19 +63,83 @@ class AnalysisController extends Controller
             'order' => 'nullable|in:priority,qty,name']);
         $latest = $analysis->latest();
         $run = isset($filters['run']) ? AnalysisRun::query()->whereIn('status', ['completed', 'superseded'])->findOrFail($filters['run']) : $latest;
-        $query = AnalysisResult::query()->where('analysis_run_id', $run?->id)->with('medicine.unit')
+        $baseQuery = $run ? AnalysisResult::query()->where('analysis_run_id', $run->id) : null;
+        $query = $run ? AnalysisResult::query()->where('analysis_run_id', $run->id)->with('medicine.unit')
             ->when($filters['q'] ?? null, fn ($query, $search) => $query->whereHas('medicine', fn ($medicine) => $medicine->where(fn ($medicine) => $medicine->where('name', 'like', '%'.$search.'%')->orWhere('code', 'like', '%'.$search.'%'))))
             ->when($filters['status'] ?? null, fn ($query, $status) => $query->where('stock_status', $status))
-            ->when($filters['fsn'] ?? null, fn ($query, $fsn) => $query->where('fsn', $fsn));
-        match ($filters['order'] ?? 'priority') {
-            'qty' => $query->orderByDesc('recommended'),
-            'name' => $query->orderBy(Medicine::select('name')->whereColumn('id', 'analysis_results.medicine_id')),
-            default => $query->orderBy('priority')->orderByDesc('recommended'),
+            ->when($filters['fsn'] ?? null, fn ($query, $fsn) => $query->where('fsn', $fsn)) : null;
+
+        $applyDefaultOrder = function ($q) use ($filters): void {
+            match ($filters['order'] ?? 'priority') {
+                'qty' => $q->orderByDesc('recommended'),
+                'name' => $q->orderBy(Medicine::select('name')->whereColumn('id', 'analysis_results.medicine_id')),
+                default => $q->orderBy('priority')->orderByDesc('recommended'),
+            };
+            $q->orderBy('id');
         };
+
+        if ($request->boolean('dt')) {
+            $medicineOrder = fn ($q, $dir) => $q->orderBy(Medicine::select('name')->whereColumn('medicines.id', 'analysis_results.medicine_id'), $dir);
+            $orderable = match ($mode) {
+                'fsn' => [0 => $medicineOrder, 5 => 'fsn'],
+                'rekomendasi' => [0 => $medicineOrder, 1 => 'available', 2 => 'outstanding', 3 => 'position', 7 => 'recommended', 8 => 'stock_status', 9 => 'fsn', 10 => 'priority'],
+                default => [0 => $medicineOrder, 1 => 'available', 2 => 'outstanding', 3 => 'position', 7 => 'recommended', 8 => 'stock_status'],
+            };
+
+            return ServerDataTable::respond(
+                $request,
+                $baseQuery,
+                $query,
+                $orderable,
+                fn ($q, string $term) => $q->whereHas('medicine', fn ($med) => $med->where('name', 'like', '%'.$term.'%')->orWhere('code', 'like', '%'.$term.'%')),
+                function (AnalysisResult $entry) use ($mode): array {
+                    $mm = $entry->metrics['minmax'];
+                    $fsn = $entry->metrics['fsn'];
+                    $row = [
+                        '<a href="'.e(route('analysis.show', $entry)).'"><strong>'.ServerDataTable::esc($entry->medicine->name).'</strong></a><small>'.ServerDataTable::esc($entry->medicine->code.' · '.$entry->medicine->unit->name).'</small>',
+                    ];
+                    if ($mode !== 'fsn') {
+                        foreach ([$entry->available, $entry->outstanding, $entry->position, $mm['ss'], $mm['min'], $mm['max'], $entry->recommended] as $qty) {
+                            $row[] = InventoryLabels::number($qty);
+                        }
+                        $status = ServerDataTable::badge($entry->stock_status);
+                        if ($mode === 'min-max' && ! empty($mm['reason'])) {
+                            $status .= '<small>'.ServerDataTable::esc($mm['reason']).'</small>';
+                        }
+                        $row[] = $status;
+                    }
+                    if ($mode === 'fsn') {
+                        $row[] = (string) $fsn['h'];
+                        $row[] = (string) $fsn['f'];
+                        $row[] = $fsn['fr'] === null ? '—' : InventoryLabels::number($fsn['fr'], 2).'%';
+                        $row[] = InventoryLabels::number($entry->metrics['dnm']);
+                        $row[] = ServerDataTable::badge($entry->fsn);
+                        $row[] = ServerDataTable::esc($fsn['reason'] ?? 'Lengkap');
+                    } elseif ($mode === 'rekomendasi') {
+                        $frText = $fsn['fr'] === null ? '—' : InventoryLabels::number($fsn['fr'], 2).'%';
+                        $row[] = ServerDataTable::badge($entry->fsn).'<small>FR '.$frText.'</small>';
+                        $row[] = '<strong>'.ServerDataTable::esc(InventoryLabels::PRIORITY[$entry->priority]).'</strong><small>'.ServerDataTable::esc($entry->metrics['decision']['reason']).'</small>';
+                    }
+                    $row[] = ServerDataTable::chevronLink(route('analysis.show', $entry), 'Rincian '.$entry->medicine->name);
+
+                    return $row;
+                },
+                $applyDefaultOrder,
+            );
+        }
+
+        if ($query !== null) {
+            $applyDefaultOrder($query);
+        }
         $distribution = $run?->results()->selectRaw('fsn, count(*) as total')->groupBy('fsn')->pluck('total', 'fsn') ?? collect();
 
-        return view('analysis.index', ['mode' => $mode, 'run' => $run, 'entries' => $query->orderBy('id')->paginate(15)->withQueryString(),
-            'distribution' => $distribution, 'stale' => $analysis->stale($run) || $run?->status === 'superseded',
+        return view('analysis.index', [
+            'mode' => $mode,
+            'run' => $run,
+            'entries' => $query ? $query->paginate(15)->withQueryString() : AnalysisResult::query()->whereRaw('1 = 0')->paginate(15),
+            'totalCount' => $baseQuery ? $baseQuery->count() : 0,
+            'distribution' => $distribution,
+            'stale' => $analysis->stale($run) || $run?->status === 'superseded',
             'runs' => AnalysisRun::whereIn('status', ['completed', 'superseded'])->latest('id')->limit(30)->get(),
         ]);
     }
@@ -106,14 +172,65 @@ class AnalysisController extends Controller
         return back()->with('success', 'Tindak lanjut rekomendasi tersimpan.');
     }
 
-    public function alerts(Request $request): View
+    public function alerts(Request $request): View|JsonResponse
     {
         $data = $request->validate(['kind' => 'nullable|in:stock,expiry,quality', 'state' => 'nullable|in:active,resolved']);
-        $alerts = InventoryAlert::with('medicine', 'batch')->latest('updated_at')->latest('id')
+        $baseQuery = InventoryAlert::query();
+        $alerts = InventoryAlert::with('medicine', 'batch')
             ->when($data['kind'] ?? null, fn ($query, $kind) => $query->where('kind', $kind));
         ($data['state'] ?? 'active') === 'resolved' ? $alerts->whereNotNull('resolved_at') : $alerts->whereNull('resolved_at');
 
-        return view('analysis.alerts', ['alerts' => $alerts->paginate(15)->withQueryString()]);
+        if ($request->boolean('dt')) {
+            $canDraft = $request->user()?->can('draft') ?? false;
+            $csrf = csrf_token();
+
+            return ServerDataTable::respond(
+                $request,
+                $baseQuery,
+                $alerts,
+                [
+                    0 => fn ($q, $dir) => $q->orderBy(Medicine::select('name')->whereColumn('medicines.id', 'inventory_alerts.medicine_id'), $dir),
+                    1 => 'message',
+                    2 => 'severity',
+                    3 => 'updated_at',
+                    4 => 'acknowledged_at',
+                ],
+                fn ($q, string $term) => $q->where(fn ($sub) => $sub->where('message', 'like', '%'.$term.'%')
+                    ->orWhereHas('medicine', fn ($med) => $med->where('name', 'like', '%'.$term.'%')->orWhere('code', 'like', '%'.$term.'%'))
+                    ->orWhereHas('batch', fn ($b) => $b->where('number', 'like', '%'.$term.'%'))),
+                function (InventoryAlert $alert) use ($canDraft, $csrf): array {
+                    $subLink = $alert->batch
+                        ? '<a href="'.e(route('batch.show', $alert->batch)).'">'.ServerDataTable::esc($alert->batch->number).'</a>'
+                        : '<a href="'.e(route('analysis.index', ['mode' => 'min-max', 'q' => $alert->medicine->code])).'">'.ServerDataTable::esc($alert->medicine->code).'</a>';
+                    $severityLabel = $alert->kind === 'expiry'
+                        ? (InventoryLabels::DTE[$alert->severity] ?? InventoryLabels::label($alert->severity))
+                        : InventoryLabels::label($alert->severity);
+                    if ($alert->resolved_at) {
+                        $action = ServerDataTable::badge('completed', 'Selesai');
+                    } elseif ($alert->acknowledged_at) {
+                        $action = ServerDataTable::badge('approved', 'Dibaca · tetap aktif');
+                    } elseif ($canDraft) {
+                        $action = '<form method="post" action="'.e(route('alerts.ack', $alert)).'"><input type="hidden" name="_token" value="'.e($csrf).'"><button class="button">Tandai dibaca</button></form>';
+                    } else {
+                        $action = 'Aktif';
+                    }
+
+                    return [
+                        '<strong>'.ServerDataTable::esc($alert->medicine->name).'</strong><small>'.$subLink.'</small>',
+                        ServerDataTable::esc($alert->message),
+                        ServerDataTable::badge($alert->severity, $severityLabel),
+                        ServerDataTable::esc($alert->updated_at->format('d/m/Y H:i')),
+                        $action,
+                    ];
+                },
+                fn ($q) => $q->latest('updated_at')->latest('id'),
+            );
+        }
+
+        return view('analysis.alerts', [
+            'alerts' => $alerts->latest('updated_at')->latest('id')->paginate(15)->withQueryString(),
+            'totalCount' => $baseQuery->count(),
+        ]);
     }
 
     public function acknowledge(Request $request, InventoryAlert $alert): RedirectResponse
@@ -129,9 +246,42 @@ class AnalysisController extends Controller
         return back()->with('success', 'Peringatan ditandai telah dibaca.');
     }
 
-    public function settings(): View
+    public function settings(Request $request): View|JsonResponse
     {
-        return view('analysis.settings', ['parameter' => Parameter::current(), 'versions' => Parameter::with('approver')->latest('id')->paginate(10)]);
+        if ($request->boolean('dt')) {
+            $canApprove = $request->user()?->can('approve') ?? false;
+            $csrf = csrf_token();
+
+            return ServerDataTable::respond(
+                $request,
+                Parameter::query(),
+                Parameter::with('approver'),
+                [0 => 'id', 1 => 'reason', 2 => 'approved_at'],
+                fn ($q, string $term) => $q->where('reason', 'like', '%'.$term.'%'),
+                function (Parameter $version) use ($canApprove, $csrf): array {
+                    $meta = $version->period.' hari · Fast '.$version->fast_threshold.'% · H '.$version->minimum_available
+                        .' · LT '.($version->manual_lead ?? '—').' · R '.($version->review_days ?? 'LT')
+                        .' · DTE '.$version->dte_critical.'/'.$version->dte_high.'/'.$version->dte_early;
+                    $action = ($canApprove && ! $version->approved_at)
+                        ? '<form method="post" action="'.e(route('settings.approve', $version)).'"><input type="hidden" name="_token" value="'.e($csrf).'"><button class="button primary">Setujui</button></form>'
+                        : '';
+
+                    return [
+                        'v'.$version->id,
+                        '<strong>'.ServerDataTable::esc($version->reason).'</strong><small>'.ServerDataTable::esc($meta).'</small>',
+                        ServerDataTable::badge($version->approved_at ? 'approved' : 'pending').'<small>'.ServerDataTable::esc(trim(($version->approver?->name ?? '').' '.($version->effective_at?->format('d/m/Y H:i') ?? ''))).'</small>',
+                        $action,
+                    ];
+                },
+                fn ($q) => $q->latest('id'),
+            );
+        }
+
+        return view('analysis.settings', [
+            'parameter' => Parameter::current(),
+            'versions' => Parameter::with('approver')->latest('id')->paginate(10),
+            'totalVersions' => Parameter::query()->count(),
+        ]);
     }
 
     public function parameter(Request $request): RedirectResponse
@@ -190,15 +340,48 @@ class AnalysisController extends Controller
         return view('analysis.sensitivity', compact('run', 'thresholds', 'distribution', 'changes'));
     }
 
-    public function audit(Request $request): View
+    public function audit(Request $request): View|JsonResponse
     {
         $data = $request->validate(['q' => 'nullable|string|max:100', 'user_id' => 'nullable|integer']);
-        $entries = AuditLog::with('user')->latest('id')
+        $baseQuery = AuditLog::query();
+        $entries = AuditLog::with('user')
             ->when($data['q'] ?? null, fn ($query, $q) => $query->where('action', 'like', '%'.$q.'%'))
             ->when($data['user_id'] ?? null, fn ($query, $userId) => $query->where('user_id', $userId));
 
+        if ($request->boolean('dt')) {
+            return ServerDataTable::respond(
+                $request,
+                $baseQuery,
+                $entries,
+                [
+                    0 => 'created_at',
+                    1 => fn ($q, $dir) => $q->orderBy(User::select('name')->whereColumn('users.id', 'audit_logs.user_id'), $dir),
+                    2 => 'action',
+                    3 => 'subject',
+                ],
+                fn ($q, string $term) => $q->where(fn ($sub) => $sub->where('action', 'like', '%'.$term.'%')
+                    ->orWhere('subject', 'like', '%'.$term.'%')
+                    ->orWhereHas('user', fn ($usr) => $usr->where('name', 'like', '%'.$term.'%'))),
+                function (AuditLog $entry): array {
+                    $changes = $entry->changes
+                        ? '<details><summary>Rincian</summary><pre class="audit-json">'.ServerDataTable::esc(json_encode($entry->changes, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE)).'</pre></details>'
+                        : '—';
+
+                    return [
+                        ServerDataTable::esc($entry->created_at->format('d/m/Y H:i')),
+                        ServerDataTable::esc($entry->user?->name ?? 'Sistem'),
+                        ServerDataTable::esc($entry->action),
+                        ServerDataTable::esc($entry->subject),
+                        $changes,
+                    ];
+                },
+                fn ($q) => $q->latest('id'),
+            );
+        }
+
         return view('analysis.audit', [
-            'entries' => $entries->paginate(20)->withQueryString(),
+            'entries' => $entries->latest('id')->paginate(20)->withQueryString(),
+            'totalCount' => $baseQuery->count(),
             'users' => User::orderBy('name')->get(['id', 'name', 'username']),
         ]);
     }

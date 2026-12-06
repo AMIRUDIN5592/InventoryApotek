@@ -13,11 +13,8 @@
             <label>Sampai tanggal<input name="to" type="date" value="{{ request('to') }}"></label>
             <button class="button"><x-icon name="search" :size="15"/> Terapkan</button>
         </form>
-        @if($entries->isEmpty())<x-empty title="Belum ada mutasi pada filter ini" icon="arrows"/>
-        @else
-            <div class="table-wrap"><table><thead><tr><th>Referensi</th><th>Jenis</th><th>Waktu posting</th><th>Distributor</th><th>Petugas</th><th>Status</th><th class="numeric">Baris</th></tr></thead><tbody>
-            @foreach($entries as $entry)<tr><td><a href="{{ route('inventory.show', $entry) }}"><strong>{{ $entry->reference }}</strong></a></td><td>{{ L::label($entry->type) }}</td><td class="nowrap">{{ $entry->occurred_at?->format('d/m/Y H:i') ?? '—' }}</td><td>{{ $entry->supplier?->name ?? '—' }}</td><td>{{ $entry->user->name }}</td><td><x-badge :value="$entry->status"/></td><td class="numeric">{{ $entry->lines_count }}</td></tr>@endforeach
-            </tbody></table></div>{{ $entries->links() }}
-        @endif
+        <div class="table-wrap"><table data-dt-server="{{ route('inventory.index') }}" data-dt-total="{{ $totalCount }}" data-dt-filtered="{{ $entries->total() }}" data-dt-length="15"><thead><tr><th>Referensi</th><th>Jenis</th><th data-cell-class="nowrap">Waktu posting</th><th>Distributor</th><th>Petugas</th><th>Status</th><th class="numeric">Baris</th></tr></thead><tbody>
+        @foreach($entries as $entry)<tr><td><a href="{{ route('inventory.show', $entry) }}"><strong>{{ $entry->reference }}</strong></a></td><td>{{ L::label($entry->type) }}</td><td class="nowrap">{{ $entry->occurred_at?->format('d/m/Y H:i') ?? '—' }}</td><td>{{ $entry->supplier?->name ?? '—' }}</td><td>{{ $entry->user->name }}</td><td><x-badge :value="$entry->status"/></td><td class="numeric">{{ $entry->lines_count }}</td></tr>@endforeach
+        </tbody></table></div><div class="dt-laravel-pagination">{{ $entries->links() }}</div>
     </section>
 </x-layout>

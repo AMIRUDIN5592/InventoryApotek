@@ -11,14 +11,14 @@
                 </dl></div>
             </section>
             <section class="panel"><div class="panel-heading"><h2>Riwayat versi</h2></div>
-                <div class="table-wrap"><table><thead><tr><th>Versi</th><th>Perubahan</th><th>Persetujuan</th><th>Aksi</th></tr></thead><tbody>
+                <div class="table-wrap"><table data-dt-server="{{ route('settings') }}" data-dt-total="{{ $totalVersions }}" data-dt-filtered="{{ $versions->total() }}" data-dt-length="10"><thead><tr><th>Versi</th><th>Perubahan</th><th>Persetujuan</th><th data-orderable="false">Aksi</th></tr></thead><tbody>
                 @foreach($versions as $version)
                     <tr><td>v{{ $version->id }}</td><td><strong>{{ $version->reason }}</strong><small>{{ $version->period }} hari · Fast {{ $version->fast_threshold }}% · H {{ $version->minimum_available }} · LT {{ $version->manual_lead ?? '—' }} · R {{ $version->review_days ?? 'LT' }} · DTE {{ $version->dte_critical }}/{{ $version->dte_high }}/{{ $version->dte_early }}</small></td>
                         <td><x-badge :value="$version->approved_at ? 'approved' : 'pending'"/><small>{{ $version->approver?->name }} {{ $version->effective_at?->format('d/m/Y H:i') }}</small></td><td>
                         @can('approve')@if(!$version->approved_at)<form method="post" action="{{ route('settings.approve', $version) }}">@csrf <button class="button primary">Setujui</button></form>@endif @endcan
                     </td></tr>
                 @endforeach
-                </tbody></table></div>{{ $versions->links() }}
+                </tbody></table></div><div class="dt-laravel-pagination">{{ $versions->links() }}</div>
             </section>
         </div>
         @can('configure')

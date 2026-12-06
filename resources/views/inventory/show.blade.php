@@ -18,7 +18,7 @@
             <section class="panel">
                 <div class="panel-heading"><div><h2>Pratinjau {{ $movement->type === 'issue' ? 'alokasi FEFO' : 'kuantitas' }}</h2><p>{{ $medicine?->name }} · {{ L::number($preview['quantity'] ?? null) }} {{ $medicine?->unit->name }} · faktor {{ $preview['factor'] ?? '—' }}</p></div></div>
                 @if(!empty($preview['allocations']))
-                    <div class="table-wrap"><table><thead><tr><th>Batch</th><th>Kedaluwarsa</th><th class="numeric">Jumlah</th></tr></thead><tbody>
+                    <div class="table-wrap"><table data-dt-client="compact"><thead><tr><th>Batch</th><th>Kedaluwarsa</th><th class="numeric">Jumlah</th></tr></thead><tbody>
                     @foreach($preview['allocations'] as $batch)<tr><td>{{ $batch['number'] }}</td><td>{{ $batch['expires_on'] }}</td><td class="numeric">{{ $batch['quantity'] }}</td></tr>@endforeach
                     </tbody></table></div>
                 @elseif($movement->draft['batch_number'] ?? null)
@@ -41,7 +41,7 @@
             <section class="panel">
                 <div class="panel-heading"><h2>Ledger batch</h2></div>
                 @if($movement->lines->isEmpty())<x-empty title="Tidak ada perubahan saldo"/>
-                @else <div class="table-wrap"><table><thead><tr><th>Obat / batch</th><th>Unit input</th><th class="numeric">Sebelum</th><th class="numeric">Mutasi</th><th class="numeric">Sesudah</th></tr></thead><tbody>
+                @else <div class="table-wrap"><table data-dt-client="full" data-dt-length="15"><thead><tr><th>Obat / batch</th><th>Unit input</th><th class="numeric">Sebelum</th><th class="numeric">Mutasi</th><th class="numeric">Sesudah</th></tr></thead><tbody>
                 @foreach($movement->lines as $line)<tr><td><strong>{{ $line->medicine->name }}</strong><small><a href="{{ route('batch.show', $line->batch) }}">{{ $line->batch->number }}</a></small></td><td>{{ $line->unit->name }} × {{ $line->factor }}</td><td class="numeric">{{ L::number($line->balance_before) }}</td><td class="numeric">{{ $line->delta > 0 ? '+' : '' }}{{ L::number($line->delta) }}</td><td class="numeric">{{ L::number($line->balance_after) }}</td></tr>@endforeach
                 </tbody></table></div>@endif
             </section>

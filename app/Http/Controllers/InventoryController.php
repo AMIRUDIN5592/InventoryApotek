@@ -11,11 +11,15 @@ use App\Models\Parameter;
 use App\Models\PurchaseLine;
 use App\Models\Supplier;
 use App\Models\Unit;
+use App\Models\User;
 use App\Services\Audit;
 use App\Services\InventoryAnalysis;
 use App\Services\InventoryLabels;
+use App\Services\InventoryRules;
+use App\Services\ServerDataTable;
 use App\Services\StockLedger;
 use Illuminate\Contracts\View\View;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -25,7 +29,7 @@ use Illuminate\Validation\Rule;
 
 class InventoryController extends Controller
 {
-    public function index(Request $request): View
+    public function index(Request $request): View|JsonResponse
     {
         $filters = $request->validate([
             'type' => ['nullable', Rule::in(array_keys(InventoryLabels::TYPES))],
@@ -35,7 +39,8 @@ class InventoryController extends Controller
             'from' => 'nullable|date_format:Y-m-d',
             'to' => 'nullable|date_format:Y-m-d',
         ]);
-        $query = Movement::with(['user', 'supplier'])->withCount('lines')->latest('id')
+        $baseQuery = Movement::query();
+        $query = Movement::with(['user', 'supplier'])->withCount('lines')
             ->when($filters['type'] ?? null, fn ($query, $type) => $query->where('type', $type))
             ->when($filters['q'] ?? null, fn ($query, $search) => $query->where('reference', 'like', '%'.$search.'%'))
             ->when($filters['medicine'] ?? null, fn ($query, $medicine) => $query->whereHas('lines', fn ($lines) => $lines->where('medicine_id', $medicine)))
@@ -43,8 +48,39 @@ class InventoryController extends Controller
             ->when($filters['from'] ?? null, fn ($query, $date) => $query->where('occurred_at', '>=', $date.' 00:00:00'))
             ->when($filters['to'] ?? null, fn ($query, $date) => $query->where('occurred_at', '<=', $date.' 23:59:59.999999'));
 
+        if ($request->boolean('dt')) {
+            return ServerDataTable::respond(
+                $request,
+                $baseQuery,
+                $query,
+                [
+                    0 => 'reference',
+                    1 => 'type',
+                    2 => 'occurred_at',
+                    3 => fn ($q, $dir) => $q->orderBy(Supplier::select('name')->whereColumn('suppliers.id', 'movements.supplier_id'), $dir),
+                    4 => fn ($q, $dir) => $q->orderBy(User::select('name')->whereColumn('users.id', 'movements.user_id'), $dir),
+                    5 => 'status',
+                    6 => 'lines_count',
+                ],
+                fn ($q, string $term) => $q->where(fn ($sub) => $sub->where('reference', 'like', '%'.$term.'%')
+                    ->orWhereHas('supplier', fn ($sup) => $sup->where('name', 'like', '%'.$term.'%'))
+                    ->orWhereHas('user', fn ($usr) => $usr->where('name', 'like', '%'.$term.'%'))),
+                fn (Movement $entry): array => [
+                    '<a href="'.e(route('inventory.show', $entry)).'"><strong>'.ServerDataTable::esc($entry->reference).'</strong></a>',
+                    ServerDataTable::esc(InventoryLabels::label($entry->type)),
+                    ServerDataTable::esc($entry->occurred_at?->format('d/m/Y H:i') ?? '—'),
+                    ServerDataTable::esc($entry->supplier?->name ?? '—'),
+                    ServerDataTable::esc($entry->user->name),
+                    ServerDataTable::badge($entry->status),
+                    (string) $entry->lines_count,
+                ],
+                fn ($q) => $q->latest('id'),
+            );
+        }
+
         return view('inventory.index', [
-            'entries' => $query->paginate(15)->withQueryString(),
+            'entries' => $query->latest('id')->paginate(15)->withQueryString(),
+            'totalCount' => $baseQuery->count(),
             'filters' => $filters,
             'medicines' => Medicine::orderBy('name')->get(['id', 'code', 'name']),
             'suppliers' => Supplier::orderBy('name')->get(['id', 'name']),
@@ -147,28 +183,86 @@ class InventoryController extends Controller
         return back()->with('success', 'Dokumen transaksi diperbarui.');
     }
 
-    public function batches(Request $request): View
+    public function batches(Request $request): View|JsonResponse
     {
         $filters = $request->validate(['medicine' => 'nullable|integer', 'q' => 'nullable|string|max:100', 'status' => ['nullable', Rule::in(array_keys(InventoryLabels::BATCH))]]);
         $parameter = Parameter::current();
+        $baseQuery = Batch::query();
         $query = Batch::query()->with('medicine.unit')
             ->when($filters['medicine'] ?? null, fn ($query, $id) => $query->where('medicine_id', $id))
             ->when($filters['status'] ?? null, fn ($query, $status) => $query->where('status', $status))
             ->when($filters['q'] ?? null, fn ($query, $search) => $query->where(fn ($query) => $query->where('number', 'like', '%'.$search.'%')
                 ->orWhereHas('medicine', fn ($query) => $query->where('name', 'like', '%'.$search.'%'))));
 
+        if ($request->boolean('dt')) {
+            return ServerDataTable::respond(
+                $request,
+                $baseQuery,
+                $query,
+                [
+                    0 => 'number',
+                    1 => fn ($q, $dir) => $q->orderBy(Medicine::select('name')->whereColumn('medicines.id', 'batches.medicine_id'), $dir),
+                    2 => 'expires_on',
+                    3 => 'expires_on',
+                    4 => 'balance',
+                    5 => 'status',
+                    6 => 'expires_on',
+                ],
+                fn ($q, string $term) => $q->where(fn ($sub) => $sub->where('number', 'like', '%'.$term.'%')
+                    ->orWhereHas('medicine', fn ($med) => $med->where('name', 'like', '%'.$term.'%')->orWhere('code', 'like', '%'.$term.'%'))),
+                function (Batch $batch) use ($parameter): array {
+                    $dte = (int) today()->diffInDays($batch->expires_on, false);
+                    $severity = InventoryRules::dte($dte, $parameter->dte_critical, $parameter->dte_high, $parameter->dte_early);
+
+                    return [
+                        '<a href="'.e(route('batch.show', $batch)).'"><strong>'.ServerDataTable::esc($batch->number).'</strong></a>',
+                        ServerDataTable::esc($batch->medicine->name).'<small>'.ServerDataTable::esc($batch->medicine->code).'</small>',
+                        ServerDataTable::esc($batch->expires_on->format('d/m/Y')),
+                        $dte.' hari',
+                        InventoryLabels::number($batch->balance).'<small>'.ServerDataTable::esc($batch->medicine->unit->name).'</small>',
+                        ServerDataTable::badge($batch->status),
+                        ServerDataTable::badge($severity, InventoryLabels::DTE[$severity]),
+                    ];
+                },
+                fn ($q) => $q->orderBy('expires_on')->orderBy('id'),
+            );
+        }
+
         return view('inventory.batches', [
             'batches' => $query->orderBy('expires_on')->orderBy('id')->paginate(15)->withQueryString(),
+            'totalCount' => $baseQuery->count(),
             'parameter' => $parameter,
             'medicines' => Medicine::orderBy('name')->get(['id', 'code', 'name']),
         ]);
     }
 
-    public function batch(Batch $batch): View
+    public function batch(Request $request, Batch $batch): View|JsonResponse
     {
+        $baseQuery = MovementLine::where('batch_id', $batch->id);
+        $query = MovementLine::where('batch_id', $batch->id)->with('movement');
+
+        if ($request->boolean('dt')) {
+            return ServerDataTable::respond(
+                $request,
+                $baseQuery,
+                $query,
+                [0 => 'id', 2 => 'balance_before', 3 => 'delta', 4 => 'balance_after'],
+                fn ($q, string $term) => $q->whereHas('movement', fn ($mov) => $mov->where('reference', 'like', '%'.$term.'%')),
+                fn (MovementLine $line): array => [
+                    '<a href="'.e(route('inventory.show', $line->movement)).'"><strong>'.ServerDataTable::esc($line->movement->reference).'</strong></a><small>'.ServerDataTable::esc($line->movement->occurred_at->format('d/m/Y H:i')).'</small>',
+                    ServerDataTable::esc(InventoryLabels::label($line->movement->type)),
+                    InventoryLabels::number($line->balance_before),
+                    InventoryLabels::number($line->delta),
+                    InventoryLabels::number($line->balance_after),
+                ],
+                fn ($q) => $q->latest('id'),
+            );
+        }
+
         return view('inventory.batch', [
             'batch' => $batch->load('medicine.unit'), 'events' => DB::table('batch_events')->where('batch_id', $batch->id)->latest('effective_at')->get(),
-            'lines' => MovementLine::where('batch_id', $batch->id)->with('movement')->latest('id')->paginate(15),
+            'lines' => $query->latest('id')->paginate(15),
+            'totalLines' => $baseQuery->count(),
         ]);
     }
 
@@ -180,9 +274,43 @@ class InventoryController extends Controller
         return back()->with('success', 'Kelayakan batch diperbarui.');
     }
 
-    public function opnames(): View
+    public function opnames(Request $request): View|JsonResponse
     {
-        return view('inventory.opnames', ['entries' => Opname::with('user')->withCount('lines')->latest('id')->paginate(15)]);
+        $baseQuery = Opname::query();
+        $query = Opname::with('user')->withCount('lines');
+
+        if ($request->boolean('dt')) {
+            return ServerDataTable::respond(
+                $request,
+                $baseQuery,
+                $query,
+                [
+                    0 => 'number',
+                    1 => 'cutoff',
+                    2 => fn ($q, $dir) => $q->orderBy(User::select('name')->whereColumn('users.id', 'opnames.user_id'), $dir),
+                    3 => 'reason',
+                    4 => 'lines_count',
+                    5 => 'status',
+                ],
+                fn ($q, string $term) => $q->where(fn ($sub) => $sub->where('number', 'like', '%'.$term.'%')
+                    ->orWhere('reason', 'like', '%'.$term.'%')
+                    ->orWhereHas('user', fn ($usr) => $usr->where('name', 'like', '%'.$term.'%'))),
+                fn (Opname $entry): array => [
+                    '<a href="'.e(route('opname.show', $entry)).'"><strong>'.ServerDataTable::esc($entry->number).'</strong></a>',
+                    ServerDataTable::esc($entry->cutoff->format('d/m/Y H:i')),
+                    ServerDataTable::esc($entry->user->name),
+                    ServerDataTable::esc($entry->reason),
+                    (string) $entry->lines_count,
+                    ServerDataTable::badge($entry->status),
+                ],
+                fn ($q) => $q->latest('id'),
+            );
+        }
+
+        return view('inventory.opnames', [
+            'entries' => $query->latest('id')->paginate(15),
+            'totalCount' => $baseQuery->count(),
+        ]);
     }
 
     public function opnameForm(): View

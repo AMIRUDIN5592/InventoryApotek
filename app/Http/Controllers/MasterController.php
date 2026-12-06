@@ -10,7 +10,9 @@ use App\Models\User;
 use App\Services\Audit;
 use App\Services\InventoryAnalysis;
 use App\Services\InventoryLabels;
+use App\Services\ServerDataTable;
 use Illuminate\Contracts\View\View;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -21,10 +23,11 @@ use Illuminate\Validation\ValidationException;
 
 class MasterController extends Controller
 {
-    public function index(Request $request): View
+    public function index(Request $request): View|JsonResponse
     {
         $section = $request->query('section', 'medicines');
         abort_unless(in_array($section, ['medicines', 'categories', 'units', 'suppliers'], true), 404);
+        $baseQuery = $this->model($section)::query();
         $query = $this->model($section)::query();
         if ($section === 'medicines') {
             $query->with(['category', 'unit', 'supplier'])->withSum('batches as physical', 'balance');
@@ -42,9 +45,97 @@ class MasterController extends Controller
             $query->where('active', $request->boolean('active'));
         }
 
+        if ($request->boolean('dt')) {
+            $canMaster = $request->user()?->can('master') ?? false;
+            $orderable = match ($section) {
+                'medicines' => [
+                    0 => 'code',
+                    1 => 'name',
+                    2 => fn ($q, $dir) => $q->orderBy(Category::select('name')->whereColumn('categories.id', 'medicines.category_id'), $dir),
+                    3 => fn ($q, $dir) => $q->orderBy(Supplier::select('name')->whereColumn('suppliers.id', 'medicines.supplier_id'), $dir),
+                    4 => 'physical',
+                    5 => 'coverage_from',
+                    6 => 'active',
+                ],
+                'suppliers' => [0 => 'code', 1 => 'name', 2 => 'contact', 3 => 'active'],
+                default => [0 => 'code', 1 => 'name', 2 => 'active'],
+            };
+
+            return ServerDataTable::respond(
+                $request,
+                $baseQuery,
+                $query,
+                $orderable,
+                function ($q, string $term) use ($section): void {
+                    $q->where(function ($sub) use ($term, $section): void {
+                        $sub->where('name', 'like', '%'.$term.'%')
+                            ->orWhere('code', 'like', '%'.$term.'%');
+                        if ($section === 'medicines') {
+                            $sub->orWhere('strength', 'like', '%'.$term.'%')
+                                ->orWhereHas('category', fn ($cat) => $cat->where('name', 'like', '%'.$term.'%'))
+                                ->orWhereHas('supplier', fn ($sup) => $sup->where('name', 'like', '%'.$term.'%'));
+                        } elseif ($section === 'suppliers') {
+                            $sub->orWhere('contact', 'like', '%'.$term.'%');
+                        }
+                    });
+                },
+                function ($entry) use ($section, $canMaster): array {
+                    $nameHtml = '<strong>'.ServerDataTable::esc($entry->name).'</strong>';
+                    if ($section === 'medicines') {
+                        $meta = collect([$entry->strength, $entry->form])->filter()->join(' · ');
+                        if ($meta !== '') {
+                            $nameHtml .= '<small>'.ServerDataTable::esc($meta).'</small>';
+                        }
+                    }
+                    $actions = [];
+                    if ($canMaster) {
+                        $actions[] = '<a class="text-link" href="'.e(route('master.form', [$section, $entry->id])).'">Ubah</a>';
+                    }
+                    if ($section === 'medicines') {
+                        $actions[] = '<a class="text-link" href="'.e(route('reports', ['medicine' => $entry->id])).'">Stok</a>';
+                    }
+                    $statusHtml = ServerDataTable::badge($entry->active ? 'eligible' : 'muted', $entry->active ? 'Aktif' : 'Nonaktif');
+                    $actionHtml = implode(' ', $actions);
+
+                    if ($section === 'medicines') {
+                        return [
+                            ServerDataTable::esc($entry->code),
+                            $nameHtml,
+                            ServerDataTable::esc($entry->category?->name ?? '—'),
+                            ServerDataTable::esc($entry->supplier?->name ?? '—'),
+                            InventoryLabels::number($entry->physical ?? 0).' <small>'.ServerDataTable::esc($entry->unit?->name ?? '').'</small>',
+                            ServerDataTable::esc($entry->coverage_from?->format('d/m/Y') ?? 'Belum dikonfirmasi'),
+                            $statusHtml,
+                            $actionHtml,
+                        ];
+                    }
+                    if ($section === 'suppliers') {
+                        return [
+                            ServerDataTable::esc($entry->code),
+                            $nameHtml,
+                            ServerDataTable::esc($entry->contact ?? '—'),
+                            $statusHtml,
+                            $actionHtml,
+                        ];
+                    }
+
+                    return [
+                        ServerDataTable::esc($entry->code),
+                        $nameHtml,
+                        $statusHtml,
+                        $actionHtml,
+                    ];
+                },
+                fn ($q) => $q->orderBy('name')->orderBy('id'),
+            );
+        }
+
+        $totalCount = (clone $baseQuery)->toBase()->getCountForPagination();
+
         return view('master.index', [
             'section' => $section,
             'entries' => $query->orderBy('name')->orderBy('id')->paginate(15)->withQueryString(),
+            'totalCount' => $totalCount,
             'categories' => $section === 'medicines' ? Category::orderBy('name')->get(['id', 'name']) : collect(),
             'suppliers' => $section === 'medicines' ? Supplier::orderBy('name')->get(['id', 'name']) : collect(),
         ]);
@@ -134,9 +225,32 @@ class MasterController extends Controller
         return back()->with('success', 'Status cakupan histori tersimpan.');
     }
 
-    public function users(): View
+    public function users(Request $request): View|JsonResponse
     {
-        return view('master.users', ['users' => User::orderBy('name')->paginate(15), 'entry' => request('edit') ? User::findOrFail(request()->integer('edit')) : new User]);
+        if ($request->boolean('dt')) {
+            return ServerDataTable::respond(
+                $request,
+                User::query(),
+                User::query(),
+                [0 => 'name', 2 => 'active'],
+                fn ($q, string $term) => $q->where(fn ($sub) => $sub->where('name', 'like', '%'.$term.'%')
+                    ->orWhere('username', 'like', '%'.$term.'%')
+                    ->orWhere('email', 'like', '%'.$term.'%')),
+                fn (User $user): array => [
+                    '<strong>'.ServerDataTable::esc($user->name).'</strong><small>'.ServerDataTable::esc($user->email).'</small>',
+                    ServerDataTable::esc(collect($user->roles)->map(fn ($r) => InventoryLabels::label($r))->join(', ')),
+                    ServerDataTable::badge($user->active ? 'eligible' : 'muted', $user->active ? 'Aktif' : 'Nonaktif'),
+                    '<a class="text-link" href="'.e(route('users', ['edit' => $user->id])).'">Ubah</a>',
+                ],
+                fn ($q) => $q->orderBy('name')->orderBy('id'),
+            );
+        }
+
+        return view('master.users', [
+            'users' => User::orderBy('name')->orderBy('id')->paginate(15),
+            'totalCount' => User::query()->count(),
+            'entry' => $request->filled('edit') ? User::findOrFail($request->integer('edit')) : new User,
+        ]);
     }
 
     public function saveUser(Request $request): RedirectResponse

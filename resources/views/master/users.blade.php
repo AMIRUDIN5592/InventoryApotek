@@ -6,9 +6,9 @@
     <div class="split">
         <section class="panel">
             <div class="panel-heading"><h2>Daftar akun</h2></div>
-            <div class="table-wrap"><table><thead><tr><th>Pengguna</th><th>Peran</th><th>Status</th><th>Aksi</th></tr></thead><tbody>
+            <div class="table-wrap"><table data-dt-server="{{ route('users') }}" data-dt-total="{{ $totalCount }}" data-dt-filtered="{{ $users->total() }}" data-dt-length="15"><thead><tr><th>Pengguna</th><th data-orderable="false">Peran</th><th>Status</th><th data-orderable="false">Aksi</th></tr></thead><tbody>
             @foreach($users as $user)<tr><td><strong>{{ $user->name }}</strong><small>{{ $user->email }}</small></td><td>{{ collect($user->roles)->map(fn ($r) => L::label($r))->join(', ') }}</td><td><x-badge :value="$user->active ? 'eligible' : 'muted'" :label="$user->active ? 'Aktif' : 'Nonaktif'"/></td><td><a class="text-link" href="{{ route('users', ['edit' => $user->id]) }}">Ubah</a></td></tr>@endforeach
-            </tbody></table></div>{{ $users->links() }}
+            </tbody></table></div><div class="dt-laravel-pagination">{{ $users->links() }}</div>
         </section>
         <section class="panel panel-form">
             <div class="panel-heading"><h2>{{ $entry->exists ? 'Ubah akun' : 'Tambah akun' }}</h2></div>

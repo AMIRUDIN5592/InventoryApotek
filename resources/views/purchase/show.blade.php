@@ -3,7 +3,7 @@
     <div class="stack">
         <section class="panel"><div class="panel-heading"><h2>Rincian pesanan</h2></div>
             <div class="panel-body"><dl class="summary-grid"><div><dt>ETA</dt><dd>{{ $order->eta?->format('d/m/Y') ?? '—' }}</dd></div><div><dt>Tanggal kirim</dt><dd>{{ $order->sent_at?->format('d/m/Y H:i') ?? '—' }}</dd></div><div><dt>Alasan</dt><dd>{{ $order->reason }}</dd></div></dl></div>
-            <div class="table-wrap"><table><thead><tr><th>Obat</th><th class="numeric">Q snapshot</th><th class="numeric">Dipesan</th><th class="numeric">Diterima</th><th class="numeric">Sisa</th><th class="numeric">OO aktif</th><th>Penerimaan pertama / lengkap</th><th>Aksi</th></tr></thead><tbody>
+            <div class="table-wrap"><table data-dt-client="full" data-dt-length="15"><thead><tr><th>Obat</th><th class="numeric">Q snapshot</th><th class="numeric">Dipesan</th><th class="numeric">Diterima</th><th class="numeric">Sisa</th><th class="numeric">OO aktif</th><th>Penerimaan pertama / lengkap</th><th data-orderable="false">Aksi</th></tr></thead><tbody>
             @foreach($order->lines as $line)
                 @php $active = in_array($order->status, ['sent', 'partial'], true); $remaining = $line->quantity - $line->received; @endphp
                 <tr><td><strong>{{ $line->medicine->name }}</strong><small>{{ $line->medicine->unit->name }}</small></td>

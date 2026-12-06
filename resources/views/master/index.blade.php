@@ -18,26 +18,23 @@
             <label>Status<select name="active"><option value="">Semua status</option><option value="1" @selected(request('active') === '1')>Aktif</option><option value="0" @selected(request('active') === '0')>Nonaktif</option></select></label>
             <button class="button"><x-icon name="search" :size="15"/> Terapkan</button>
         </form>
-        @if($entries->isEmpty())<x-empty title="Data tidak ditemukan" description="Coba ubah filter atau tambahkan data master."/>
-        @else
-            <div class="table-wrap"><table><thead><tr><th>Kode</th><th>Nama</th>
-                @if($section === 'medicines')<th>Kategori</th><th>Distributor utama</th><th class="numeric">Saldo fisik</th><th>Cakupan histori</th>
-                @elseif($section === 'suppliers')<th>Kontak bisnis</th>@endif
-                <th>Status</th><th>Aksi</th></tr></thead><tbody>
-            @foreach($entries as $entry)
-                <tr><td>{{ $entry->code }}</td><td><strong>{{ $entry->name }}</strong>@if($section === 'medicines')<small>{{ collect([$entry->strength, $entry->form])->filter()->join(' · ') }}</small>@endif</td>
-                    @if($section === 'medicines')
-                        <td>{{ $entry->category->name }}</td><td>{{ $entry->supplier?->name ?? '—' }}</td><td class="numeric">{{ L::number($entry->physical ?? 0) }} <small>{{ $entry->unit->name }}</small></td><td>{{ $entry->coverage_from?->format('d/m/Y') ?? 'Belum dikonfirmasi' }}</td>
-                    @elseif($section === 'suppliers')<td>{{ $entry->contact ?? '—' }}</td>@endif
-                    <td><x-badge :value="$entry->active ? 'eligible' : 'muted'" :label="$entry->active ? 'Aktif' : 'Nonaktif'"/></td>
-                    <td class="nowrap">
-                        @can('master')<a class="text-link" href="{{ route('master.form', [$section, $entry->id]) }}">Ubah</a>@endcan
-                        @if($section === 'medicines') <a class="text-link" href="{{ route('reports', ['medicine' => $entry->id]) }}">Stok</a>@endif
-                    </td>
-                </tr>
-            @endforeach
-            </tbody></table></div>
-            {{ $entries->links() }}
-        @endif
+        <div class="table-wrap"><table data-dt-server="{{ route('master.index') }}" data-dt-total="{{ $totalCount }}" data-dt-filtered="{{ $entries->total() }}" data-dt-length="15"><thead><tr><th>Kode</th><th>Nama</th>
+            @if($section === 'medicines')<th>Kategori</th><th>Distributor utama</th><th class="numeric">Saldo fisik</th><th>Cakupan histori</th>
+            @elseif($section === 'suppliers')<th>Kontak bisnis</th>@endif
+            <th>Status</th><th data-orderable="false" data-cell-class="nowrap">Aksi</th></tr></thead><tbody>
+        @foreach($entries as $entry)
+            <tr><td>{{ $entry->code }}</td><td><strong>{{ $entry->name }}</strong>@if($section === 'medicines')<small>{{ collect([$entry->strength, $entry->form])->filter()->join(' · ') }}</small>@endif</td>
+                @if($section === 'medicines')
+                    <td>{{ $entry->category->name }}</td><td>{{ $entry->supplier?->name ?? '—' }}</td><td class="numeric">{{ L::number($entry->physical ?? 0) }} <small>{{ $entry->unit->name }}</small></td><td>{{ $entry->coverage_from?->format('d/m/Y') ?? 'Belum dikonfirmasi' }}</td>
+                @elseif($section === 'suppliers')<td>{{ $entry->contact ?? '—' }}</td>@endif
+                <td><x-badge :value="$entry->active ? 'eligible' : 'muted'" :label="$entry->active ? 'Aktif' : 'Nonaktif'"/></td>
+                <td class="nowrap">
+                    @can('master')<a class="text-link" href="{{ route('master.form', [$section, $entry->id]) }}">Ubah</a>@endcan
+                    @if($section === 'medicines') <a class="text-link" href="{{ route('reports', ['medicine' => $entry->id]) }}">Stok</a>@endif
+                </td>
+            </tr>
+        @endforeach
+        </tbody></table></div>
+        <div class="dt-laravel-pagination">{{ $entries->links() }}</div>
     </section>
 </x-layout>

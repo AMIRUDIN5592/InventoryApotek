@@ -77,7 +77,7 @@
             @if($attention->isEmpty())
                 <x-empty title="Belum ada prioritas aktif" description="Hasil analisis akan muncul setelah perhitungan." icon="spark"/>
             @else
-                <div class="table-wrap"><table><thead><tr><th>Obat</th><th>Status stok</th><th>FSN</th><th class="numeric">Q usulan</th><th><span class="sr-only">Rincian</span></th></tr></thead><tbody>
+                <div class="table-wrap"><table data-dt-client="compact"><thead><tr><th>Obat</th><th>Status stok</th><th>FSN</th><th class="numeric">Q usulan</th><th data-orderable="false"><span class="sr-only">Rincian</span></th></tr></thead><tbody>
                     @foreach($attention as $entry)
                         <tr><td><strong>{{ $entry->medicine->name }}</strong><small>{{ $entry->medicine->code }} · {{ $entry->medicine->strength ?: $entry->medicine->form }}</small></td>
                             <td><x-badge :value="$entry->stock_status"/></td><td><x-badge :value="$entry->fsn"/></td>

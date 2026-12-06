@@ -28,9 +28,11 @@
     <meta name="color-scheme" content="light">
     <title>{{ $title }} · Tobat Farma Dua</title>
     <link rel="stylesheet" href="{{ asset('assets/vendor/select2.min.css') }}">
+    <link rel="stylesheet" href="{{ asset('assets/vendor/dataTables.min.css') }}">
     <link rel="stylesheet" href="{{ asset('assets/inventory.css') }}">
     <script src="{{ asset('assets/vendor/jquery.min.js') }}" defer></script>
     <script src="{{ asset('assets/vendor/select2.min.js') }}" defer></script>
+    <script src="{{ asset('assets/vendor/dataTables.min.js') }}" defer></script>
     <script src="{{ asset('assets/inventory.js') }}" defer></script>
 </head>
 <body>

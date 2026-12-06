@@ -21,7 +21,7 @@
                     </dl>
                     <p class="surface-text spaced">Sumber LT: {{ $lt['source'] }} @if($lt['samples']) · {{ $lt['samples'] }} penerimaan @endif</p>
                 </div>
-                <div class="table-wrap"><table><thead><tr><th>Batas</th><th>Rumus</th><th class="numeric">Mentah</th><th class="numeric">Operasional</th></tr></thead><tbody>
+                <div class="table-wrap"><table data-dt-client="compact"><thead><tr><th>Batas</th><th>Rumus</th><th class="numeric">Mentah</th><th class="numeric">Operasional</th></tr></thead><tbody>
                     @foreach(['ss'=>['SS','(MDU − ADU) × LT'], 'min'=>['MIN','MDU × LT'], 'max'=>['MAX','MIN + ADU × R']] as $key => [$name,$formula])
                         <tr><td>{{ $name }}</td><td>{{ $formula }}</td><td class="numeric">{{ L::number($mm['raw'][$key], 6) }}</td><td class="numeric">{{ L::number($mm[$key]) }}</td></tr>
                     @endforeach
@@ -45,7 +45,7 @@
         <div class="split">
             <section class="panel">
                 <div class="panel-heading"><div><h2>Tindak lanjut</h2><p>{{ L::PRIORITY[$result->priority] }} · {{ $result->metrics['decision']['reason'] }}</p></div></div>
-                @if($result->actions->isNotEmpty())<div class="table-wrap"><table><thead><tr><th>Waktu</th><th>Tindakan</th><th>Catatan</th></tr></thead><tbody>@foreach($result->actions as $action)<tr><td>{{ $action->created_at->format('d/m/Y H:i') }}<small>{{ $action->user->name }}</small></td><td>{{ L::label($action->action) }}</td><td>{{ $action->reason }}</td></tr>@endforeach</tbody></table></div>@endif
+                @if($result->actions->isNotEmpty())<div class="table-wrap"><table data-dt-client="compact"><thead><tr><th>Waktu</th><th>Tindakan</th><th>Catatan</th></tr></thead><tbody>@foreach($result->actions as $action)<tr><td>{{ $action->created_at->format('d/m/Y H:i') }}<small>{{ $action->user->name }}</small></td><td>{{ L::label($action->action) }}</td><td>{{ $action->reason }}</td></tr>@endforeach</tbody></table></div>@endif
                 @can('approve')<form class="panel-body" method="post" action="{{ route('analysis.recommendation', $result) }}">@csrf
                     <div class="form-grid"><label>Tindakan<select name="action"><option value="reviewed">Tandai telah ditinjau</option><option value="deferred">Tunda tindak lanjut</option><option value="other">Catat tindakan lain</option></select></label><label class="full">Alasan<textarea name="reason" maxlength="500" required>{{ old('reason') }}</textarea></label></div>
                     <div class="buttons spaced"><button class="button primary">Simpan tindak lanjut</button></div>
@@ -53,11 +53,11 @@
             </section>
             <section class="panel"><div class="panel-heading"><div><h2>PO aktif saat ini</h2><p>Sisa penerimaan dan estimasi tiba</p></div></div>
                 @if($orders->isEmpty())<x-empty title="Tidak ada pesanan aktif" icon="cart"/>
-                @else<div class="table-wrap"><table><thead><tr><th>Pesanan</th><th>ETA</th><th class="numeric">Sisa</th></tr></thead><tbody>@foreach($orders as $line)<tr><td><a href="{{ route('purchase.show', $line->purchaseOrder) }}">{{ $line->purchaseOrder->number }}</a><small>{{ $line->purchaseOrder->supplier->name }}</small></td><td>{{ $line->purchaseOrder->eta?->format('d/m/Y') ?? '—' }}</td><td class="numeric">{{ $line->quantity - $line->received }}</td></tr>@endforeach</tbody></table></div>@endif
+                @else<div class="table-wrap"><table data-dt-client="compact"><thead><tr><th>Pesanan</th><th>ETA</th><th class="numeric">Sisa</th></tr></thead><tbody>@foreach($orders as $line)<tr><td><a href="{{ route('purchase.show', $line->purchaseOrder) }}">{{ $line->purchaseOrder->number }}</a><small>{{ $line->purchaseOrder->supplier->name }}</small></td><td>{{ $line->purchaseOrder->eta?->format('d/m/Y') ?? '—' }}</td><td class="numeric">{{ $line->quantity - $line->received }}</td></tr>@endforeach</tbody></table></div>@endif
             </section>
         </div>
         <details class="panel disclosure"><summary>Data sumber per hari</summary>
-            <div class="table-wrap"><table><thead><tr><th>Tanggal</th><th class="numeric">AS awal</th><th class="numeric">AS akhir</th><th>Tersedia intrahari</th><th class="numeric">Pengeluaran layanan</th><th>Kelengkapan</th></tr></thead><tbody>
+            <div class="table-wrap"><table data-dt-client="full" data-dt-length="15"><thead><tr><th>Tanggal</th><th class="numeric">AS awal</th><th class="numeric">AS akhir</th><th>Tersedia intrahari</th><th class="numeric">Pengeluaran layanan</th><th>Kelengkapan</th></tr></thead><tbody>
                 @foreach(array_reverse($result->days, true) as $date => $day)<tr><td>{{ $date }}</td><td class="numeric">{{ $day['opening'] }}</td><td class="numeric">{{ $day['closing'] }}</td><td>{{ $day['available'] ? 'Ya' : 'Tidak' }}</td><td class="numeric">{{ $day['issue'] }}</td><td>{{ $day['valid'] ? 'Valid' : 'Belum valid' }}</td></tr>@endforeach
             </tbody></table></div>
         </details>

@@ -6,7 +6,7 @@
     </x-page-heading>
     <div class="stack">
         <section class="panel">
-            <form class="filterbar" method="get">
+            <form class="filterbar" method="get" data-dt-full-reload>
                 <label>Jenis laporan<select name="type">@foreach(ReportController::REPORTS as $key => $label)<option value="{{ $key }}" @selected($report === $key)>{{ $label }}</option>@endforeach</select></label>
                 <label class="search-field">Obat<select name="medicine"><option value="">Semua obat</option>@foreach($medicines as $m)<option value="{{ $m->id }}" @selected(request('medicine') == $m->id)>{{ $m->name }} · {{ $m->code }}</option>@endforeach</select></label>
                 @if($report === 'stock')<label>Saldo per tanggal<input type="date" name="as_of" max="{{ today()->toDateString() }}" value="{{ request('as_of', today()->toDateString()) }}"></label>@endif
@@ -18,10 +18,9 @@
                 @if($run) Snapshot #{{ $run->id }} · {{ $run->start_on->format('d/m/Y') }}–{{ $run->end_on->format('d/m/Y') }} · {{ $run->completed_at->format('d/m/Y H:i') }} WIB
                 @else Sumber ledger dan dokumen persediaan · {{ request('from', request('as_of', '')) ?: 'Seluruh tanggal' }} @if(request('to'))– {{ request('to') }}@endif · Ditampilkan {{ now()->format('d/m/Y H:i') }} WIB @endif</p>
             </div>@if($stale)<x-badge value="review" label="Snapshot perlu diperbarui"/>@endif</div>
-            @if($rows->isEmpty())<x-empty title="Tidak ada hasil laporan" icon="file"/>
-            @else<div class="table-wrap"><table><thead><tr>@foreach($headers as $header)<th>{{ $header }}</th>@endforeach</tr></thead><tbody>
+            <div class="table-wrap"><table data-dt-server="{{ route('reports') }}" data-dt-total="{{ $totalCount }}" data-dt-filtered="{{ $page?->total() ?? 0 }}" data-dt-length="20"><thead><tr>@foreach($headers as $header)<th>{{ $header }}</th>@endforeach</tr></thead><tbody>
             @foreach($rows as $row)<tr>@foreach($row as $cell)<td @class(['numeric' => is_int($cell) || is_float($cell)])>{{ is_float($cell) ? \App\Services\InventoryLabels::number($cell, 2) : ($cell ?? '—') }}</td>@endforeach</tr>@endforeach
-            </tbody></table></div>{{ $page?->links() }}@endif
+            </tbody></table></div><div class="dt-laravel-pagination">{{ $page?->links() }}</div>
         </section>
         @if($report === 'stock' && request('medicine'))
             @php $item = $medicines->firstWhere('id', request()->integer('medicine')); @endphp
