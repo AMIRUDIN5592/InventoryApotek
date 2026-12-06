@@ -1,7 +1,7 @@
 <x-layout title="Sesi opname baru" section="Stock opname">
     <x-page-heading title="Sesi opname baru" description="Masukkan hasil hitung fisik pada satuan dasar setiap batch."><a class="button" href="{{ route('opname.index') }}">Kembali</a></x-page-heading>
     <section class="panel panel-form"><div class="panel-heading"><h2>Hitung fisik</h2></div>
-        <form class="panel-body" method="post" action="{{ route('opname.store') }}" data-line-editor data-busy>@csrf
+        <form class="panel-body" method="post" action="{{ route('opname.store') }}" data-opname-form data-line-editor data-busy>@csrf
             <label class="field">Catatan sesi<textarea name="reason" maxlength="500" required>{{ old('reason') }}</textarea></label>
             <div class="line-items spaced">
                 @foreach(array_values(old('lines', [[]])) as $index => $line)

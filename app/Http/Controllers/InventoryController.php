@@ -26,6 +26,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Controller operasional persediaan: pencatatan mutasi stok (draft, pratinjau FEFO, posting, pembalikan),
@@ -96,24 +97,58 @@ class InventoryController extends Controller
     }
 
     /**
-     * Menampilkan formulir pembuatan draft mutasi stok baru dengan daftar obat, batch, satuan, distributor, dan baris PO aktif.
+     * Menampilkan formulir pembuatan draft mutasi stok baru dengan daftar obat (termasuk stok layak & konversi),
+     * batch aktif, satuan, distributor, baris PO aktif, serta praisi otomatis bila berasal dari PO atau salinan draft.
      */
-    public function form(): View
+    public function form(Request $request): View
     {
-        $medicine = Medicine::query()->where('active', true)->with(['unit', 'conversions'])->orderBy('name')->get();
-        $batches = Batch::query()->where('balance', '>', 0)->orderBy('number')->get(['id', 'medicine_id', 'number', 'balance']);
-        $poLines = PurchaseLine::query()->whereColumn('received', '<', 'quantity')->whereHas('purchaseOrder', fn ($query) => $query->whereIn('status', ['sent', 'partial']))
-            ->with('purchaseOrder')->get();
+        $medicines = Medicine::query()
+            ->where('active', true)
+            ->with(['unit', 'conversions'])
+            ->withSum(['batches as available_stock' => fn ($q) => $q->where('status', 'eligible')->where('expires_on', '>=', today()->addDay()->toDateString())], 'balance')
+            ->orderBy('name')
+            ->get();
+        $batches = Batch::query()->where('balance', '>', 0)->orderBy('number')->get(['id', 'medicine_id', 'number', 'balance', 'expires_on']);
+        $poLines = PurchaseLine::query()
+            ->whereColumn('received', '<', 'quantity')
+            ->whereHas('purchaseOrder', fn ($query) => $query->whereIn('status', ['sent', 'partial']))
+            ->with(['purchaseOrder.supplier', 'medicine.unit'])
+            ->get();
+
+        $prefill = [];
+        if ($request->filled('from_draft')) {
+            $source = Movement::query()->where('status', 'draft')->find($request->integer('from_draft'));
+            if ($source && ($source->user_id === $request->user()->id || $request->user()->can('approve'))) {
+                $prefill = $source->draft ?? [];
+            }
+        } elseif ($request->filled('line')) {
+            $selectedLine = $poLines->firstWhere('id', $request->integer('line'));
+            if ($selectedLine) {
+                $prefill = [
+                    'type' => 'receipt',
+                    'medicine_id' => $selectedLine->medicine_id,
+                    'supplier_id' => $selectedLine->purchaseOrder->supplier_id,
+                    'purchase_line_id' => $selectedLine->id,
+                    'unit_id' => $request->integer('unit') ?: $selectedLine->medicine->unit_id,
+                    'quantity' => $selectedLine->quantity - $selectedLine->received,
+                ];
+            }
+        }
 
         return view('inventory.form', [
-            'medicines' => $medicine, 'batches' => $batches, 'units' => Unit::orderBy('name')->get(), 'poLines' => $poLines,
-            'suppliers' => Supplier::where('active', true)->orderBy('name')->get(), 'token' => (string) Str::uuid(),
+            'medicines' => $medicines,
+            'batches' => $batches,
+            'units' => Unit::orderBy('name')->get(),
+            'poLines' => $poLines,
+            'suppliers' => Supplier::where('active', true)->orderBy('name')->get(),
+            'token' => (string) Str::uuid(),
+            'prefill' => $prefill,
         ]);
     }
 
     /**
-     * Memvalidasi input transaksi, menghitung pratinjau alokasi FEFO / konversi satuan secara idempoten (berbasis token UUID),
-     * dan menyimpan draft mutasi untuk ditinjau sebelum diposting.
+     * Memvalidasi input transaksi (termasuk sisa PO, saldo batch, dan kelayakan tanggal kedaluwarsa sejak tahap input),
+     * menghitung pratinjau alokasi FEFO / konversi satuan secara idempoten, dan opsional langsung memposting bila `post_now=1`.
      */
     public function draft(Request $request, StockLedger $ledger): RedirectResponse
     {
@@ -138,29 +173,82 @@ class InventoryController extends Controller
 
             return redirect()->route('inventory.show', $existing);
         }
-        $medicine = Medicine::where('active', true)->findOrFail($data['medicine_id']);
+        $medicine = Medicine::with('unit')->where('active', true)->findOrFail($data['medicine_id']);
+        $preview = $ledger->preview($medicine, $data, $data['type']);
+        $inputUnitName = Unit::whereKey($data['unit_id'])->value('name') ?? $medicine->unit->name;
+
+        // Validasi awal sebelum draft disimpan agar kesalahan jumlah/PO/ED langsung terlihat di form.
+        if (in_array($data['type'], ['receipt', 'opening'], true)) {
+            $status = $data['eligibility'] ?? 'eligible';
+            if ($status === 'eligible' && ($data['expires_on'] ?? '') <= today()->toDateString()) {
+                throw ValidationException::withMessages([
+                    'expires_on' => 'Batch dengan tanggal kedaluwarsa hari ini atau sudah lewat wajib menggunakan kelayakan Karantina.',
+                ]);
+            }
+        }
+        if ($data['type'] === 'receipt' && ! empty($data['purchase_line_id'])) {
+            $poLine = PurchaseLine::with('purchaseOrder')->findOrFail($data['purchase_line_id']);
+            $order = $poLine->purchaseOrder;
+            $remaining = $poLine->quantity - $poLine->received;
+            if ($poLine->medicine_id !== $medicine->id || (int) $data['supplier_id'] !== $order->supplier_id || ! in_array($order->status, ['sent', 'partial'], true)) {
+                throw ValidationException::withMessages([
+                    'purchase_line_id' => 'Baris PO, obat, atau distributor tidak sesuai dengan pesanan aktif.',
+                ]);
+            }
+            if ($preview['quantity'] > $remaining) {
+                throw ValidationException::withMessages([
+                    'quantity' => 'Jumlah '.InventoryLabels::number($preview['quantity']).' '.$medicine->unit->name
+                        .' ('.InventoryLabels::number($data['quantity']).' '.$inputUnitName.' × '.$preview['factor'].')'
+                        .' melebihi sisa pesanan '.$order->number.' sebesar '.InventoryLabels::number($remaining).' '.$medicine->unit->name.'.',
+                ]);
+            }
+        }
+        if (in_array($data['type'], ['return', 'damage', 'disposal'], true) && ! empty($data['batch_id'])) {
+            $batch = $medicine->batches()->find($data['batch_id']);
+            if (! $batch) {
+                throw ValidationException::withMessages([
+                    'batch_id' => 'Batch tidak sesuai dengan obat yang dipilih.',
+                ]);
+            }
+            if ($preview['quantity'] > $batch->balance) {
+                throw ValidationException::withMessages([
+                    'quantity' => 'Jumlah '.InventoryLabels::number($preview['quantity']).' '.$medicine->unit->name
+                        .' melebihi saldo batch '.$batch->number.' ('.InventoryLabels::number($batch->balance).' '.$medicine->unit->name.').',
+                ]);
+            }
+        }
+
         $movement = Movement::firstOrCreate(['token' => $data['token']], [
             'type' => $data['type'], 'reference' => $data['reference'], 'supplier_id' => $data['supplier_id'] ?? null,
             'user_id' => $request->user()->id, 'reason' => $data['reason'] ?? null,
-            'draft' => collect($data)->except('token')->all() + ['preview' => $ledger->preview($medicine, $data, $data['type'])],
+            'draft' => collect($data)->except('token')->all() + ['preview' => $preview],
         ]);
         abort_unless($movement->user_id === $request->user()->id, 409);
         if ($movement->wasRecentlyCreated) {
             Audit::record('movement.draft', 'movements:'.$movement->id);
         }
 
+        if ($request->boolean('post_now')) {
+            $requiresApproval = ! in_array($movement->type, ['receipt', 'issue'], true) || ($movement->draft['eligibility'] ?? null) === 'quarantine';
+            Gate::authorize($requiresApproval ? 'approve' : 'operate');
+            $ledger->post($movement, $request->user()->id);
+
+            return redirect()->route('inventory.show', $movement)->with('success', 'Mutasi berhasil diposting dan saldo stok diperbarui.');
+        }
+
         return redirect()->route('inventory.show', $movement);
     }
 
     /**
-     * Menampilkan rincian dokumen mutasi stok beserta baris ledger atau pratinjau alokasi FEFO (jika masih draft).
+     * Menampilkan rincian dokumen mutasi stok beserta baris ledger, informasi PO terkait, atau pratinjau alokasi FEFO (jika masih draft).
      */
     public function show(Movement $movement): View
     {
         $movement->load(['lines.batch', 'lines.medicine', 'lines.unit', 'supplier', 'user', 'reversal', 'original']);
         $medicine = empty($movement->draft['medicine_id']) ? null : Medicine::with('unit')->find($movement->draft['medicine_id']);
+        $poLine = empty($movement->draft['purchase_line_id']) ? null : PurchaseLine::with('purchaseOrder')->find($movement->draft['purchase_line_id']);
 
-        return view('inventory.show', compact('movement', 'medicine'));
+        return view('inventory.show', compact('movement', 'medicine', 'poLine'));
     }
 
     /**

@@ -2,7 +2,7 @@
     <x-page-heading title="Buat pesanan" description="Siapkan draft untuk ditinjau sebelum pesanan dikirim ke distributor."><a class="button" href="{{ route('purchase.index') }}">Kembali</a></x-page-heading>
     @if($result)<div class="notice"><x-icon name="spark" :size="17"/>Snapshot #{{ $result->analysis_run_id }} · {{ $result->medicine->name }} · Q metode {{ $result->recommended ?? '—' }} {{ $result->medicine->unit->name }}</div>@endif
     <section class="panel panel-form"><div class="panel-heading"><h2>Rincian pesanan</h2></div>
-        <form class="panel-body" method="post" action="{{ route('purchase.store') }}" @if(!$result) data-line-editor @endif data-busy>@csrf
+        <form class="panel-body" method="post" action="{{ route('purchase.store') }}" data-purchase-form @if(!$result) data-line-editor @endif data-busy>@csrf
             @if($result)<input type="hidden" name="result_id" value="{{ $result->id }}">@endif
             <div class="form-grid">
                 <label>Distributor<select name="supplier_id" required><option value="">Pilih distributor</option>@foreach($suppliers as $supplier)<option value="{{ $supplier->id }}" @selected(old('supplier_id', $result?->medicine->supplier_id) == $supplier->id)>{{ $supplier->name }}</option>@endforeach</select></label>

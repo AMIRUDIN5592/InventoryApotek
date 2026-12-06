@@ -228,6 +228,17 @@ input[type=checkbox] { accent-color: var(--teal); }
 textarea { min-height: 72px; resize: vertical; }
 input::placeholder, textarea::placeholder { color: #657a8b; }
 .label-help { display: block; color: var(--muted); font-weight: 450; font-size: 11px; }
+.label-help.is-good-text { color: #0f6b56; font-weight: 600; }
+.label-help.is-warn-text { color: #895506; font-weight: 600; }
+.label-help.is-error-text { color: var(--rose); font-weight: 640; }
+.input-with-action { display: flex; align-items: stretch; gap: 6px; min-width: 0; }
+.input-with-action > input { flex: 1 1 auto; }
+.small-btn { min-height: 39px; padding: 6px 11px; font-size: 11px; flex: none; }
+.live-hint { margin-bottom: 14px; padding: 10px 13px; border-radius: 8px; border: 1px solid #d5e6ef; background: #eef5f9; color: var(--slate); font-size: 12px; line-height: 1.45; }
+.live-hint.is-good { background: #e8f7ef; border-color: #cce9da; color: #155d48; }
+.live-hint.is-warn { background: #fff7e2; border-color: #eedfb7; color: #775008; }
+.live-hint.is-error { background: #fceff0; border-color: #f2d6d9; color: #8c2433; }
+input:disabled { background: var(--soft); color: var(--muted); cursor: not-allowed; }
 .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 13px 15px; }
 .form-grid .full { grid-column: 1 / -1; }
 .panel-form { width: 100%; max-width: none; }

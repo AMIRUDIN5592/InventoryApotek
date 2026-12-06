@@ -1,5 +1,5 @@
 <div class="line-row" data-line>
-    <label class="field">Obat<select name="lines[{{ $index }}][medicine_id]" required><option value="">Pilih obat</option>@foreach($medicines as $m)<option value="{{ $m->id }}" @selected(($line['medicine_id'] ?? null) == $m->id)>{{ $m->name }} · {{ $m->code }} ({{ $m->unit->name }})</option>@endforeach</select></label>
-    <label class="field">Jumlah satuan dasar<input type="number" name="lines[{{ $index }}][quantity]" min="1" max="1000000000" value="{{ $line['quantity'] ?? '' }}" required></label>
+    <label class="field">Obat<select name="lines[{{ $index }}][medicine_id]" required><option value="">Pilih obat</option>@foreach($medicines as $m)@php $convMeta = $m->conversions->map(fn ($u) => ['name' => $u->name, 'factor' => (int) $u->pivot->factor])->values(); @endphp<option value="{{ $m->id }}" data-suppliers="{{ $m->suppliers->pluck('id')->join(' ') }}" data-unit="{{ $m->unit->name }}" data-conversions='@json($convMeta)' @selected(($line['medicine_id'] ?? null) == $m->id)>{{ $m->name }} · {{ $m->code }} ({{ $m->unit->name }})</option>@endforeach</select></label>
+    <label class="field">Jumlah satuan dasar<input type="number" name="lines[{{ $index }}][quantity]" min="1" max="1000000000" value="{{ $line['quantity'] ?? '' }}" required placeholder="Jumlah dalam satuan dasar"><span class="label-help" data-po-line-hint></span></label>
     <button class="icon-button" type="button" data-remove-line aria-label="Hapus baris"><x-icon name="close" :size="16"/></button>
 </div>

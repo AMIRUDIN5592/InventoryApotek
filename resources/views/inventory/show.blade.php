@@ -15,8 +15,23 @@
             </dl></div>
         </section>
         @if($movement->status === 'draft')
+            @php
+                $poRemaining = $poLine ? ($poLine->quantity - $poLine->received) : null;
+                $exceedsPo = $poRemaining !== null && ($preview['quantity'] ?? 0) > $poRemaining;
+            @endphp
             <section class="panel">
-                <div class="panel-heading"><div><h2>Pratinjau {{ $movement->type === 'issue' ? 'alokasi FEFO' : 'kuantitas' }}</h2><p>{{ $medicine?->name }} · {{ L::number($preview['quantity'] ?? null) }} {{ $medicine?->unit->name }} · faktor {{ $preview['factor'] ?? '—' }}</p></div></div>
+                <div class="panel-heading"><div><h2>Pratinjau {{ $movement->type === 'issue' ? 'alokasi FEFO' : 'kuantitas' }}</h2><p>{{ $medicine?->name }} · {{ L::number($preview['quantity'] ?? null) }} {{ $medicine?->unit->name }} ({{ L::number($movement->draft['quantity'] ?? null) }} × faktor {{ $preview['factor'] ?? '—' }})</p></div></div>
+                @if($poLine)
+                    <div class="panel-body">
+                        <div @class(['live-hint', 'is-error' => $exceedsPo, 'is-good' => !$exceedsPo])>
+                            <strong>PO terkait: <a href="{{ route('purchase.show', $poLine->purchaseOrder) }}">{{ $poLine->purchaseOrder->number }}</a></strong>
+                            · Sisa pesanan saat ini: <strong>{{ L::number($poRemaining) }} {{ $medicine?->unit->name }}</strong>.
+                            @if($exceedsPo)
+                                Jumlah pada draft ini (<strong>{{ L::number($preview['quantity']) }} {{ $medicine?->unit->name }}</strong>) melebihi sisa pesanan. Klik <strong>Ubah isian</strong> untuk memperbaiki satuan atau jumlahnya.
+                            @endif
+                        </div>
+                    </div>
+                @endif
                 @if(!empty($preview['allocations']))
                     <div class="table-wrap"><table data-dt-client="compact"><thead><tr><th>Batch</th><th>Kedaluwarsa</th><th class="numeric">Jumlah</th></tr></thead><tbody>
                     @foreach($preview['allocations'] as $batch)<tr><td>{{ $batch['number'] }}</td><td>{{ $batch['expires_on'] }}</td><td class="numeric">{{ $batch['quantity'] }}</td></tr>@endforeach
@@ -28,11 +43,12 @@
                     @can('draft')
                     <form class="panel-body buttons" method="post" action="{{ route('inventory.transition', $movement) }}" data-busy>
                         @csrf
-                        @if(auth()->user()->can(in_array($movement->type, ['receipt', 'issue'], true) && ($movement->draft['eligibility'] ?? null) !== 'quarantine' ? 'operate' : 'approve'))
+                        @if(!$exceedsPo && auth()->user()->can(in_array($movement->type, ['receipt', 'issue'], true) && ($movement->draft['eligibility'] ?? null) !== 'quarantine' ? 'operate' : 'approve'))
                             <button class="button primary" name="action" value="post"><x-icon name="check" :size="16"/> Konfirmasi dan posting</button>
                         @endif
+                        <a class="button" href="{{ route('inventory.form', ['from_draft' => $movement->id]) }}">Ubah isian</a>
                         <button class="button" name="action" value="refresh">Perbarui pratinjau</button>
-                        <button class="button danger" name="action" value="cancel">Batalkan draft</button>
+                        <button class="button danger" name="action" value="cancel" data-confirm="Batalkan draft mutasi ini?">Batalkan draft</button>
                     </form>
                     @endcan
                 @endif
@@ -50,7 +66,7 @@
                     <section class="panel panel-form"><div class="panel-heading"><div><h2>Pembalikan transaksi</h2><p>Saldo dikoreksi melalui dokumen baru dengan referensi ke transaksi asal.</p></div></div>
                         <form class="panel-body" method="post" action="{{ route('inventory.transition', $movement) }}">@csrf
                             <input type="hidden" name="action" value="reverse"><label class="field">Alasan pembalikan<textarea name="reason" required maxlength="500">{{ old('reason') }}</textarea></label>
-                            <div class="buttons"><button class="button danger">Posting pembalikan</button></div>
+                            <div class="buttons"><button class="button danger" data-confirm="Yakin membalikkan transaksi ini? Saldo batch akan dikoreksi lewat dokumen pembalikan baru.">Posting pembalikan</button></div>
                         </form>
                     </section>
                 @endif

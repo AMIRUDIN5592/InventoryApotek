@@ -12,14 +12,14 @@
         </section>
         <section class="panel panel-form">
             <div class="panel-heading"><h2>{{ $entry->exists ? 'Ubah akun' : 'Tambah akun' }}</h2></div>
-            <form class="panel-body" method="post" action="{{ route('users.store') }}">@csrf
+            <form class="panel-body" method="post" action="{{ route('users.store') }}" data-user-form data-busy>@csrf
                 <input type="hidden" name="id" value="{{ $entry->id }}">
                 <div class="form-grid">
                     <label class="full">Nama<input name="name" value="{{ old('name', $entry->name) }}" required></label>
                     <label>Username<input name="username" value="{{ old('username', $entry->username) }}" required></label>
                     <label>Email<input name="email" type="email" value="{{ old('email', $entry->email) }}" required></label>
-                    <label>Kata sandi<input name="password" type="password" autocomplete="new-password" minlength="12" @required(!$entry->exists)><small class="label-help">{{ $entry->exists ? 'Kosongkan jika tidak mengganti.' : 'Minimal 12 karakter.' }}</small></label>
-                    <label>Konfirmasi kata sandi<input name="password_confirmation" type="password" autocomplete="new-password" @required(!$entry->exists)></label>
+                    <label>Kata sandi<span class="password-field"><input id="user-password" name="password" type="password" autocomplete="new-password" minlength="12" @required(!$entry->exists)><button class="icon-button" type="button" data-password="user-password" aria-label="Lihat kata sandi"><x-icon name="eye" :size="16"/></button></span><small class="label-help" data-password-len>{{ $entry->exists ? 'Kosongkan jika tidak mengganti.' : 'Minimal 12 karakter.' }}</small></label>
+                    <label>Konfirmasi kata sandi<span class="password-field"><input id="user-password-confirm" name="password_confirmation" type="password" autocomplete="new-password" @required(!$entry->exists)><button class="icon-button" type="button" data-password="user-password-confirm" aria-label="Lihat kata sandi"><x-icon name="eye" :size="16"/></button></span><small class="label-help" data-password-match></small></label>
                     <div class="full field">Peran<div class="checklist">@foreach(L::ROLES as $key => $role)<label><input name="roles[]" type="checkbox" value="{{ $key }}" @checked(in_array($key, old('roles', $entry->roles ?? []), true))>{{ $role }}</label>@endforeach</div></div>
                     <label>Status<select name="active"><option value="1" @selected(old('active', $entry->active ?? true))>Aktif</option><option value="0" @selected(!old('active', $entry->active ?? true))>Nonaktif</option></select></label>
                 </div>

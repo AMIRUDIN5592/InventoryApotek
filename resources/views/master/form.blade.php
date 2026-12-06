@@ -10,10 +10,10 @@
     <div class="stack">
         <section class="panel panel-form">
             <div class="panel-heading"><h2>Informasi dasar</h2></div>
-            <form class="panel-body" method="post" action="{{ route('master.store', [$section, $entry->id]) }}" data-busy>
+            <form class="panel-body" method="post" action="{{ route('master.store', [$section, $entry->id]) }}" data-master-form data-busy>
                 @csrf
                 <div class="form-grid">
-                    <label>Kode<input name="code" maxlength="40" value="{{ old('code', $entry->code) }}" required></label>
+                    <label>Kode<input name="code" maxlength="40" value="{{ old('code', $entry->code) }}" data-uppercase required placeholder="Contoh OBT-025"></label>
                     <label>Nama<input name="name" maxlength="120" value="{{ old('name', $entry->name) }}" required></label>
                     @if($section === 'medicines')
                         <label>Kekuatan<input name="strength" maxlength="60" value="{{ old('strength', $entry->strength) }}" placeholder="Contoh 500 mg"></label>
@@ -25,7 +25,7 @@
                         <details class="disclosure full" @if($existingConversions->isNotEmpty() || old('conversions')) open @endif>
                             <summary>Konversi satuan</summary>
                             <p class="surface-text">Masukkan jumlah satuan dasar dalam satu kemasan. Kosongkan satuan yang tidak dipakai.</p>
-                            <div class="form-grid spaced">@foreach($units as $option)<label>{{ $option->name }}<input type="number" min="1" max="1000000" name="conversions[{{ $option->id }}]" value="{{ old('conversions.'.$option->id, $existingConversions->get($option->id)) }}" placeholder="Contoh 100"></label>@endforeach</div>
+                            <div class="form-grid spaced">@foreach($units as $option)<label data-conversion-row="{{ $option->id }}">{{ $option->name }}<input type="number" min="1" max="1000000" name="conversions[{{ $option->id }}]" data-conversion-unit="{{ $option->id }}" value="{{ old('conversions.'.$option->id, $existingConversions->get($option->id)) }}" placeholder="Contoh 100"><span class="label-help" data-conversion-help="{{ $option->id }}"></span></label>@endforeach</div>
                         </details>
                     @elseif($section === 'suppliers')
                         <label>Kontak bisnis<input name="contact" maxlength="180" value="{{ old('contact', $entry->contact) }}"></label>

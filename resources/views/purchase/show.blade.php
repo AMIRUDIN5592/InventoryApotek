@@ -21,9 +21,16 @@
                 <form class="panel-body" method="post" action="{{ route('purchase.transition', $order) }}" data-busy>@csrf
                     @can('approve')<label class="field">Alasan pembatalan<textarea name="reason" maxlength="500" placeholder="Isi bila membatalkan sisa pesanan.">{{ old('reason') }}</textarea></label>@endcan
                     <div class="buttons">
-                        @if($order->status === 'draft') @can('approve')<button class="button primary" name="action" value="approve">Setujui pesanan</button>@endcan @endif
+                        @if($order->status === 'draft')
+                            @if(auth()->user()->can('approve') && auth()->user()->can('operate'))
+                                <button class="button primary" name="action" value="approve_and_send"><x-icon name="check" :size="16"/> Setujui &amp; kirim sekarang</button>
+                                <button class="button" name="action" value="approve">Setujui saja</button>
+                            @elseif(auth()->user()->can('approve'))
+                                <button class="button primary" name="action" value="approve">Setujui pesanan</button>
+                            @endif
+                        @endif
                         @if($order->status === 'approved')<button class="button primary" name="action" value="send">Tandai sudah dikirim</button>@endif
-                        @can('approve')<button class="button danger" name="action" value="cancel">Batalkan {{ in_array($order->status, ['sent','partial'], true) ? 'sisa pesanan' : 'pesanan' }}</button>@endcan
+                        @can('approve')<button class="button danger" name="action" value="cancel" data-confirm="Batalkan pesanan ini?">Batalkan {{ in_array($order->status, ['sent','partial'], true) ? 'sisa pesanan' : 'pesanan' }}</button>@endcan
                     </div>
                 </form>
             </section>

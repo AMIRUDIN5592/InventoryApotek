@@ -93,7 +93,8 @@ class PurchaseController extends Controller
         }
 
         return view('purchase.form', [
-            'result' => $result, 'medicines' => Medicine::where('active', true)->with('unit')->orderBy('name')->get(),
+            'result' => $result,
+            'medicines' => Medicine::where('active', true)->with(['unit', 'suppliers:id', 'conversions'])->orderBy('name')->get(),
             'suppliers' => Supplier::where('active', true)->orderBy('name')->get(),
         ]);
     }
@@ -154,14 +155,17 @@ class PurchaseController extends Controller
     }
 
     /**
-     * Menjalankan transisi status Purchase Order (`approve`, `send`, atau `cancel`),
+     * Menjalankan transisi status Purchase Order (`approve`, `send`, `approve_and_send`, atau `cancel`),
      * memperbarui revisi obat terdampak, menyegarkan peringatan dini, dan mencatat log audit.
      */
     public function transition(Request $request, PurchaseOrder $order, InventoryAnalysis $analysis, StockLedger $ledger): RedirectResponse
     {
-        $data = $request->validate(['action' => 'required|in:approve,send,cancel', 'reason' => 'required_if:action,cancel|nullable|string|max:500']);
+        $data = $request->validate(['action' => 'required|in:approve,send,approve_and_send,cancel', 'reason' => 'required_if:action,cancel|nullable|string|max:500']);
         $action = $data['action'];
-        if ($action !== 'send' || ! $request->user()->can('operate')) {
+        if ($action === 'approve_and_send') {
+            Gate::authorize('approve');
+            Gate::authorize('operate');
+        } elseif ($action !== 'send' || ! $request->user()->can('operate')) {
             Gate::authorize('approve');
         }
         DB::transaction(function () use ($order, $action, $analysis, $ledger, $request, $data): void {
@@ -170,6 +174,7 @@ class PurchaseController extends Controller
             $order = PurchaseOrder::query()->lockForUpdate()->findOrFail($order->id);
             $next = match (true) {
                 $action === 'approve' && $order->status === 'draft' => 'approved',
+                $action === 'approve_and_send' && $order->status === 'draft' => 'sent',
                 $action === 'send' && $order->status === 'approved' => 'sent',
                 $action === 'cancel' && in_array($order->status, ['draft', 'approved', 'sent', 'partial'], true) => 'cancelled',
                 default => null,
@@ -189,7 +194,10 @@ class PurchaseController extends Controller
                 }
             }
             $order->update(['status' => $next] + match ($action) {
-                'approve' => ['approved_by' => $request->user()->id], 'send' => ['sent_at' => now()], default => [],
+                'approve' => ['approved_by' => $request->user()->id],
+                'approve_and_send' => ['approved_by' => $request->user()->id, 'sent_at' => now()],
+                'send' => ['sent_at' => now()],
+                default => [],
             });
             Audit::record('po.'.$action, 'purchase_orders:'.$order->id, $data);
             if ($wasActive || $next === 'sent') {
@@ -199,6 +207,6 @@ class PurchaseController extends Controller
             }
         }, 5);
 
-        return back()->with('success', 'Status pesanan diperbarui.');
+        return back()->with('success', $action === 'approve_and_send' ? 'Pesanan disetujui dan langsung ditandai dikirim.' : 'Status pesanan diperbarui.');
     }
 }
