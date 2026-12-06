@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\AnalysisResult;
 use App\Models\AnalysisRun;
 use App\Models\Batch;
 use App\Models\Medicine;
@@ -107,7 +108,9 @@ class ReportController extends Controller
         $run = null;
         if (in_array($type, ['minmax', 'fsn', 'recommendation'], true)) {
             $run = $analysis->latest();
-            $query = $run?->results()->with('medicine.unit')->when($data['medicine'] ?? null, fn ($query, $id) => $query->where('medicine_id', $id))->orderBy('id');
+            $query = $run
+                ? AnalysisResult::query()->where('analysis_run_id', $run->id)->whereHas('medicine', fn ($q) => $q->where('active', true))->with('medicine.unit')->when($data['medicine'] ?? null, fn ($query, $id) => $query->where('medicine_id', $id))->orderBy('id')
+                : null;
 
             return [$type, $data, $query, $run];
         }

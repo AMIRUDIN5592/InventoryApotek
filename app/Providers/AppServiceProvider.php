@@ -49,7 +49,7 @@ class AppServiceProvider extends ServiceProvider
         View::composer('components.layout', function (BladeView $view): void {
             $run = app(InventoryAnalysis::class)->latest();
             $overstock = $run
-                ? $run->results()->where('stock_status', 'overstock')->count()
+                ? $run->results()->where('stock_status', 'overstock')->whereHas('medicine', fn ($q) => $q->where('active', true))->count()
                 : 0;
 
             $urgent = InventoryAlert::query()

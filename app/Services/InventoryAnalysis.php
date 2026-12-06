@@ -174,13 +174,15 @@ final class InventoryAnalysis
     }
 
     /**
-     * Menyinkronkan daftar peringatan dini (`inventory_alerts`) untuk satu obat berdasarkan kondisi stok,
-     * kualitas data histori, DTE batch, dan status kelayakan batch; menutup peringatan yang sudah tidak berlaku.
+     * Menyinkronkan daftar peringatan dini (`inventory_alerts`) dan memperbarui baris obat pada snapshot
+     * analisis aktif terakhir agar Dashboard, Min-Max, FSN, Rekomendasi, Lonceng, dan Laporan selalu selaras
+     * dengan saldo master stok & PO terbaru secara real-time.
      *
      * @param  array<string, mixed>|null  $result
      */
     public function refreshAlerts(Medicine $medicine, ?array $result = null, ?Parameter $parameter = null, ?Collection $batches = null): void
     {
+        $fromSingleChange = $result === null;
         $conditions = [];
         if ($medicine->active) {
             $parameter ??= Parameter::current();
@@ -206,6 +208,10 @@ final class InventoryAnalysis
             }
         }
 
+        if ($fromSingleChange) {
+            $this->syncLatestResult($medicine, $result, $parameter ?? Parameter::current());
+        }
+
         $active = [];
         foreach ($conditions as $key => [$kind, $severity, $message, $batchId]) {
             $key = $medicine->id.':'.$key;
@@ -219,6 +225,50 @@ final class InventoryAnalysis
         }
         InventoryAlert::query()->where('medicine_id', $medicine->id)->whereNull('resolved_at')
             ->whereNotIn('condition_key', $active)->update(['resolved_at' => now()]);
+    }
+
+    /**
+     * Memperbarui satu baris `AnalysisResult` pada snapshot `completed` terakhir yang masih berlaku hari ini
+     * tanpa mengubah snapshot historis (`superseded`).
+     *
+     * @param  array<string, mixed>|null  $result
+     */
+    private function syncLatestResult(Medicine $medicine, ?array $result, Parameter $parameter): void
+    {
+        $latest = $this->latest();
+        if (
+            $latest === null
+            || $latest->parameter_id !== $parameter->id
+            || $latest->end_on->toDateString() !== today()->subDay()->toDateString()
+        ) {
+            return;
+        }
+
+        if (! $medicine->active) {
+            $existing = AnalysisResult::query()
+                ->where('analysis_run_id', $latest->id)
+                ->where('medicine_id', $medicine->id)
+                ->first();
+            if (
+                $existing
+                && ! PurchaseLine::query()->where('analysis_result_id', $existing->id)->exists()
+                && ! $existing->actions()->exists()
+            ) {
+                $existing->delete();
+            }
+
+            return;
+        }
+
+        if ($result === null) {
+            return;
+        }
+
+        AnalysisResult::query()->updateOrCreate(
+            ['analysis_run_id' => $latest->id, 'medicine_id' => $medicine->id],
+            collect($result)->except('medicine_id')->all(),
+        );
+        $latest->update(['completed_at' => now()]);
     }
 
     /**

@@ -37,7 +37,7 @@ class AnalysisController extends Controller
     public function dashboard(InventoryAnalysis $analysis): View
     {
         $run = $analysis->latest();
-        $query = $run?->results();
+        $query = $run?->results()->whereHas('medicine', fn ($q) => $q->where('active', true));
         $counts = $query ? (clone $query)->selectRaw('stock_status, count(*) as total')->groupBy('stock_status')->pluck('total', 'stock_status') : collect();
         $distribution = $query ? (clone $query)->selectRaw('fsn, count(*) as total')->groupBy('fsn')->pluck('total', 'fsn') : collect();
         $alerts = InventoryAlert::query()->whereNull('resolved_at');
@@ -75,8 +75,11 @@ class AnalysisController extends Controller
             'order' => 'nullable|in:priority,qty,name']);
         $latest = $analysis->latest();
         $run = isset($filters['run']) ? AnalysisRun::query()->whereIn('status', ['completed', 'superseded'])->findOrFail($filters['run']) : $latest;
-        $baseQuery = $run ? AnalysisResult::query()->where('analysis_run_id', $run->id) : null;
+        $isLatest = $run !== null && $latest !== null && $run->id === $latest->id;
+        $baseQuery = $run ? AnalysisResult::query()->where('analysis_run_id', $run->id)
+            ->when($isLatest, fn ($q) => $q->whereHas('medicine', fn ($m) => $m->where('active', true))) : null;
         $query = $run ? AnalysisResult::query()->where('analysis_run_id', $run->id)->with('medicine.unit')
+            ->when($isLatest, fn ($q) => $q->whereHas('medicine', fn ($m) => $m->where('active', true)))
             ->when($filters['q'] ?? null, fn ($query, $search) => $query->whereHas('medicine', fn ($medicine) => $medicine->where(fn ($medicine) => $medicine->where('name', 'like', '%'.$search.'%')->orWhere('code', 'like', '%'.$search.'%'))))
             ->when($filters['status'] ?? null, fn ($query, $status) => $query->where('stock_status', $status))
             ->when($filters['fsn'] ?? null, fn ($query, $fsn) => $query->where('fsn', $fsn)) : null;
@@ -348,9 +351,9 @@ class AnalysisController extends Controller
     }
 
     /**
-     * Menyetujui dan mengaktifkan satu usulan versi parameter metode.
+     * Menyetujui dan mengaktifkan satu usulan versi parameter metode, lalu otomatis menghitung ulang snapshot analisis.
      */
-    public function approveParameter(Request $request, Parameter $parameter): RedirectResponse
+    public function approveParameter(Request $request, Parameter $parameter, InventoryAnalysis $analysis): RedirectResponse
     {
         DB::transaction(function () use ($parameter, $request): void {
             $parameter = Parameter::query()->lockForUpdate()->findOrFail($parameter->id);
@@ -361,7 +364,15 @@ class AnalysisController extends Controller
             Audit::record('parameter.approve', 'parameters:'.$parameter->id, $parameter->getAttributes());
         }, 5);
 
-        return back()->with('success', 'Parameter aktif. Jalankan analisis untuk memperbarui hasil.');
+        try {
+            $analysis->run($request->user()->id, 'Pembaruan otomatis setelah persetujuan parameter v'.$parameter->id);
+        } catch (\Throwable $exception) {
+            report($exception);
+
+            return back()->with('warning', 'Parameter aktif, tetapi pembaruan analisis otomatis tertunda. Jalankan Hitung ulang secara manual.');
+        }
+
+        return back()->with('success', 'Parameter aktif dan hasil analisis sudah diperbarui otomatis.');
     }
 
     /**
@@ -374,7 +385,7 @@ class AnalysisController extends Controller
         $distribution = array_fill_keys($thresholds, array_fill_keys(array_keys(InventoryLabels::FSN), 0));
         $changes = [];
         if ($run) {
-            foreach ($run->results()->with('medicine')->lazyById(100) as $result) {
+            foreach ($run->results()->whereHas('medicine', fn ($q) => $q->where('active', true))->with('medicine')->lazyById(100) as $result) {
                 $m = $result->metrics['fsn'];
                 $categories = [];
                 foreach ($thresholds as $threshold) {

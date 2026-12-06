@@ -4,6 +4,7 @@ namespace App\Services;
 
 use Closure;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -24,8 +25,8 @@ class ServerDataTable
      */
     public static function respond(
         Request $request,
-        ?Builder $baseQuery,
-        ?Builder $filteredQuery,
+        Builder|Relation|null $baseQuery,
+        Builder|Relation|null $filteredQuery,
         array $orderable,
         ?Closure $searchable,
         Closure $rowMapper,
