@@ -87,6 +87,25 @@ strong, b { font-weight: 680; }
 .button:disabled, .disabled { opacity: .55; cursor: default; }
 .icon-button { width: 34px; height: 34px; border: 1px solid var(--line); border-radius: 7px; background: white; color: var(--slate); flex: none; display: inline-grid; place-items: center; padding: 0; transition: background .15s, color .15s; }
 .icon-button:hover { background: var(--soft); color: var(--teal-dark); }
+.notif-menu { position: relative; }
+.alert-link { position: relative; overflow: visible; }
+.notif-badge { position: absolute; top: -6px; right: -6px; min-width: 19px; height: 19px; padding: 0 5px; border-radius: 999px; background: #c03447; color: #fff; border: 2px solid #fff; font-size: 10px; font-weight: 750; line-height: 1; display: inline-flex; align-items: center; justify-content: center; font-variant-numeric: tabular-nums; pointer-events: none; }
+.notif-badge.is-zero { background: #8fa1b2; }
+.notif-popover { position: absolute; top: calc(100% + 9px); right: 0; width: min(320px, calc(100vw - 24px)); background: #fff; border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 16px 38px #11233324; z-index: 55; overflow: hidden; }
+.notif-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 14px; border-bottom: 1px solid var(--line); background: #fbfdfe; }
+.notif-head strong { font-size: 13px; color: var(--ink); }
+.notif-head span { font-size: 11px; color: var(--muted); font-weight: 650; }
+.notif-list { display: grid; }
+.notif-item { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 11px 14px; color: var(--ink); border-bottom: 1px solid #eef2f5; transition: background .14s; }
+.notif-item:hover { background: #f5f9fb; text-decoration: none; }
+.notif-item .metric-icon { width: 32px; height: 32px; border-radius: 8px; }
+.notif-copy { min-width: 0; }
+.notif-copy strong, .notif-copy small { display: block; }
+.notif-copy strong { font-size: 12px; color: var(--ink); }
+.notif-copy small { font-size: 11px; color: var(--muted); }
+.notif-item .badge { font-size: 11px; padding: 4px 9px; font-variant-numeric: tabular-nums; }
+.notif-foot { display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; font-size: 12px; font-weight: 670; color: var(--teal-dark); background: #fafcfd; }
+.notif-foot:hover { background: #eff8f5; text-decoration: none; }
 .text-link { display: inline-flex; align-items: center; gap: 6px; color: var(--teal-dark); white-space: nowrap; font-weight: 670; font-size: 12px; }
 .text-link:hover, table a:hover { text-decoration: underline; }
 .snapshot-bar { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 14px; padding: 9px 13px; border: 1px solid #d9e8e6; border-radius: 8px; background: #eff8f5; color: #385a56; margin: 0 0 15px; font-size: 12px; }

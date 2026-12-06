@@ -349,3 +349,27 @@ for (const editor of document.querySelectorAll('[data-line-editor]')) {
     });
 }
 document.querySelectorAll('[data-print]').forEach(button => button.addEventListener('click', () => window.print()));
+
+const notifMenu = document.querySelector('[data-notif-menu]');
+if (notifMenu) {
+    const toggle = notifMenu.querySelector('[data-notif-toggle]');
+    const popover = notifMenu.querySelector('[data-notif-popover]');
+    const closeNotif = (returnFocus = false) => {
+        if (!popover || popover.hidden) return;
+        popover.hidden = true;
+        toggle?.setAttribute('aria-expanded', 'false');
+        if (returnFocus) toggle?.focus();
+    };
+    toggle?.addEventListener('click', event => {
+        event.stopPropagation();
+        const opening = popover.hidden;
+        popover.hidden = !opening;
+        toggle.setAttribute('aria-expanded', String(opening));
+    });
+    document.addEventListener('click', event => {
+        if (!notifMenu.contains(event.target)) closeNotif();
+    });
+    document.addEventListener('keydown', event => {
+        if (event.key === 'Escape') closeNotif(true);
+    });
+}
