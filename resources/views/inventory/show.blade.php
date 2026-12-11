@@ -43,6 +43,7 @@
                     @can('draft')
                     <form class="panel-body buttons" method="post" action="{{ route('inventory.transition', $movement) }}" data-busy>
                         @csrf
+                        <input name="draft_version" type="hidden" value="{{ $movement->draft['version'] ?? $movement->token }}">
                         @if(!$exceedsPo && auth()->user()->can(in_array($movement->type, ['receipt', 'issue'], true) && ($movement->draft['eligibility'] ?? null) !== 'quarantine' ? 'operate' : 'approve'))
                             <button class="button primary" name="action" value="post"><x-icon name="check" :size="16"/> Konfirmasi dan posting</button>
                         @endif

@@ -19,7 +19,7 @@ class SmarterFlowAndValidationTest extends TestCase
 
     public function test_po_receipt_rejects_excess_converted_quantity_at_draft_time_and_supports_one_click_post_now(): void
     {
-        $admin = User::query()->where('username', 'admin')->firstOrFail();
+        $admin = User::factory()->create(['roles' => ['admin']]);
 
         $cat = Category::create(['code' => 'UX-CAT', 'name' => 'Flu']);
         $tab = Unit::create(['code' => 'UX-TAB', 'name' => 'Tablet']);

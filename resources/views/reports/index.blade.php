@@ -2,7 +2,7 @@
 <x-layout title="Laporan persediaan" section="Analisis">
     <x-page-heading title="Laporan persediaan" description="Tinjau saldo, kartu stok, hasil analisis, dan dokumen operasional.">
         <button class="button" type="button" data-print>Cetak halaman</button>
-        @can('export')<a class="button primary" href="{{ route('reports.export', request()->except('page')) }}"><x-icon name="download" :size="17"/> Unduh CSV</a>@endcan
+        @can('export')<a id="report-csv" class="button primary" href="{{ route('reports.export', $filters) }}"><x-icon name="download" :size="17"/> Unduh CSV</a>@endcan
     </x-page-heading>
     <div class="stack">
         <section class="panel">
@@ -18,7 +18,7 @@
                 @if($run) Snapshot #{{ $run->id }} · {{ $run->start_on->format('d/m/Y') }}–{{ $run->end_on->format('d/m/Y') }} · {{ $run->completed_at->format('d/m/Y H:i') }} WIB
                 @else Sumber ledger dan dokumen persediaan · {{ request('from', request('as_of', '')) ?: 'Seluruh tanggal' }} @if(request('to'))– {{ request('to') }}@endif · Ditampilkan {{ now()->format('d/m/Y H:i') }} WIB @endif</p>
             </div>@if($stale)<x-badge value="review" label="Snapshot perlu diperbarui"/>@endif</div>
-            <div class="table-wrap"><table data-dt-server="{{ route('reports') }}" data-dt-total="{{ $totalCount }}" data-dt-filtered="{{ $page?->total() ?? 0 }}" data-dt-length="20"><thead><tr>@foreach($headers as $header)<th>{{ $header }}</th>@endforeach</tr></thead><tbody>
+            <div class="table-wrap"><table data-dt-server="{{ route('reports') }}" data-dt-export="report-csv" data-dt-total="{{ $totalCount }}" data-dt-filtered="{{ $page?->total() ?? 0 }}" data-dt-length="20"><thead><tr>@foreach($headers as $header)<th>{{ $header }}</th>@endforeach</tr></thead><tbody>
             @foreach($rows as $row)<tr>@foreach($row as $cell)<td @class(['numeric' => is_int($cell) || is_float($cell)])>{{ is_float($cell) ? \App\Services\InventoryLabels::number($cell, 2) : ($cell ?? '—') }}</td>@endforeach</tr>@endforeach
             </tbody></table></div><div class="dt-laravel-pagination">{{ $page?->links() }}</div>
         </section>

@@ -22,7 +22,7 @@ class LiveStockAnalysisSyncTest extends TestCase
 
     public function test_posting_po_receipt_and_issue_syncs_rekomendasi_minmax_dashboard_and_reports_immediately(): void
     {
-        $admin = User::query()->where('username', 'admin')->firstOrFail();
+        $admin = User::factory()->create(['roles' => ['admin']]);
 
         $cat = Category::create(['code' => 'SYNC-C', 'name' => 'Flu']);
         $tab = Unit::create(['code' => 'SYNC-TAB', 'name' => 'Tablet']);
@@ -60,18 +60,29 @@ class LiveStockAnalysisSyncTest extends TestCase
 
         $this->actingAs($admin);
 
-        // 1) Create PO for 1.500 Tablet and Approve & Send -> OO updates IMMEDIATELY without manual recalculate!
-        $order = PurchaseOrder::create([
-            'number' => 'PO-SYNC-1', 'supplier_id' => $sup->id, 'user_id' => $admin->id,
-            'status' => 'draft', 'reason' => 'Restok Cetirizine',
-        ]);
-        $line = $order->lines()->create(['medicine_id' => $cetirizine->id, 'quantity' => 1500]);
+        $payload = [
+            'supplier_id' => $sup->id,
+            'result_id' => $initial->id,
+            'reason' => 'Restok Cetirizine dengan penyesuaian jumlah',
+            'lines' => [['medicine_id' => $cetirizine->id, 'quantity' => 1500]],
+        ];
+        $this->post(route('purchase.store'), $payload)->assertRedirect()->assertSessionHasNoErrors();
+        $order = PurchaseOrder::query()->latest('id')->firstOrFail();
+        $line = $order->lines()->firstOrFail();
+        $this->assertSame($initial->recommended, $line->recommended_at_draft);
+
+        $this->post(route('purchase.store'), $payload)->assertRedirect()->assertSessionHasNoErrors();
+        $secondOrder = PurchaseOrder::query()->latest('id')->firstOrFail();
+        $this->post(route('purchase.transition', $secondOrder), ['action' => 'approve'])->assertRedirect()->assertSessionHasNoErrors();
 
         $this->post(route('purchase.transition', $order), ['action' => 'approve_and_send'])->assertRedirect()->assertSessionHasNoErrors();
 
         $afterSend = $analysis->latest()->results()->where('medicine_id', $cetirizine->id)->firstOrFail();
         $this->assertSame(1500, $afterSend->outstanding);
         $this->assertSame(0, $afterSend->recommended);
+        $this->post(route('purchase.transition', $secondOrder), ['action' => 'send'])->assertRedirect()->assertSessionHasErrors('action');
+        $this->assertDatabaseHas('purchase_orders', ['id' => $secondOrder->id, 'status' => 'approved', 'sent_at' => null]);
+        $this->flushSession();
 
         // 2) Post receipt of 150 Strip (= 1.500 Tablet) -> Rekomendasi, Min-Max, Dashboard, Alerts, Reports ALL update IMMEDIATELY!
         $this->post(route('inventory.draft'), [

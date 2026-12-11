@@ -98,10 +98,16 @@ class InventoryController extends Controller
 
     /**
      * Menampilkan formulir pembuatan draft mutasi stok baru dengan daftar obat (termasuk stok layak & konversi),
-     * batch aktif, satuan, distributor, baris PO aktif, serta praisi otomatis bila berasal dari PO atau salinan draft.
+     * batch aktif, satuan, distributor, baris PO aktif, serta praisi otomatis bila berasal dari PO atau draft yang diedit.
      */
     public function form(Request $request): View
     {
+        $editing = null;
+        if ($request->filled('from_draft')) {
+            $editing = Movement::query()->where('status', 'draft')->findOrFail($request->integer('from_draft'));
+            abort_unless($editing->user_id === $request->user()->id || $request->user()->can('approve'), 403);
+        }
+
         $medicines = Medicine::query()
             ->where('active', true)
             ->with(['unit', 'conversions'])
@@ -115,13 +121,8 @@ class InventoryController extends Controller
             ->with(['purchaseOrder.supplier', 'medicine.unit'])
             ->get();
 
-        $prefill = [];
-        if ($request->filled('from_draft')) {
-            $source = Movement::query()->where('status', 'draft')->find($request->integer('from_draft'));
-            if ($source && ($source->user_id === $request->user()->id || $request->user()->can('approve'))) {
-                $prefill = $source->draft ?? [];
-            }
-        } elseif ($request->filled('line')) {
+        $prefill = $editing?->draft ?? [];
+        if (! $editing && $request->filled('line')) {
             $selectedLine = $poLines->firstWhere('id', $request->integer('line'));
             if ($selectedLine) {
                 $prefill = [
@@ -143,6 +144,7 @@ class InventoryController extends Controller
             'suppliers' => Supplier::where('active', true)->orderBy('name')->get(),
             'token' => (string) Str::uuid(),
             'prefill' => $prefill,
+            'editing' => $editing,
         ]);
     }
 
@@ -152,12 +154,24 @@ class InventoryController extends Controller
      */
     public function draft(Request $request, StockLedger $ledger): RedirectResponse
     {
+        return $this->saveDraft($request, $ledger);
+    }
+
+    public function updateDraft(Request $request, Movement $movement, StockLedger $ledger): RedirectResponse
+    {
+        abort_unless($movement->user_id === $request->user()->id || $request->user()->can('approve'), 403);
+
+        return $this->saveDraft($request, $ledger, $movement);
+    }
+
+    private function saveDraft(Request $request, StockLedger $ledger, ?Movement $editing = null): RedirectResponse
+    {
         $types = ['receipt', 'issue', 'return', 'damage', 'disposal'];
         if ($request->user()->can('approve')) {
             $types[] = 'opening';
         }
         $data = $request->validate([
-            'token' => 'required|uuid', 'type' => ['required', Rule::in($types)], 'medicine_id' => 'required|exists:medicines,id',
+            'type' => ['required', Rule::in($types)], 'medicine_id' => 'required|exists:medicines,id',
             'unit_id' => 'required|exists:units,id', 'quantity' => 'required|integer|min:1|max:1000000000',
             'reference' => 'required|string|max:100', 'document_on' => 'nullable|date_format:Y-m-d|before_or_equal:today', 'supplier_id' => 'nullable|required_if:type,receipt,return|exists:suppliers,id',
             'batch_number' => 'nullable|required_if:type,receipt,opening|string|max:80',
@@ -166,12 +180,14 @@ class InventoryController extends Controller
             'purchase_line_id' => 'nullable|prohibited_unless:type,receipt|exists:purchase_lines,id',
             'batch_id' => 'nullable|required_if:type,return,damage,disposal|exists:batches,id',
             'reason' => 'nullable|required_if:type,opening,return,damage,disposal|string|max:500',
-        ]);
-        $existing = Movement::where('token', $data['token'])->first();
-        if ($existing) {
-            abort_unless($existing->user_id === $request->user()->id, 409);
+        ] + ($editing ? ['draft_version' => 'required|uuid'] : ['token' => 'required|uuid']));
+        if (! $editing) {
+            $existing = Movement::where('token', $data['token'])->first();
+            if ($existing) {
+                abort_unless($existing->user_id === $request->user()->id, 409);
 
-            return redirect()->route('inventory.show', $existing);
+                return redirect()->route('inventory.show', $existing);
+            }
         }
         $medicine = Medicine::with('unit')->where('active', true)->findOrFail($data['medicine_id']);
         $preview = $ledger->preview($medicine, $data, $data['type']);
@@ -218,25 +234,59 @@ class InventoryController extends Controller
             }
         }
 
-        $movement = Movement::firstOrCreate(['token' => $data['token']], [
+        $attributes = [
             'type' => $data['type'], 'reference' => $data['reference'], 'supplier_id' => $data['supplier_id'] ?? null,
-            'user_id' => $request->user()->id, 'reason' => $data['reason'] ?? null,
-            'draft' => collect($data)->except('token')->all() + ['preview' => $preview],
-        ]);
-        abort_unless($movement->user_id === $request->user()->id, 409);
-        if ($movement->wasRecentlyCreated) {
+            'reason' => $data['reason'] ?? null,
+            'draft' => collect($data)->except('token', 'draft_version')->all() + ['preview' => $preview],
+        ];
+
+        if ($editing) {
+            $movement = DB::transaction(function () use ($request, $ledger, $editing, $data, $attributes): Movement {
+                $movement = Movement::query()->lockForUpdate()->findOrFail($editing->id);
+                $this->requireDraftVersion($movement, $data['draft_version']);
+                $previousDraft = $movement->draft;
+                $attributes['draft']['version'] = (string) Str::uuid();
+                $movement->update($attributes);
+                Audit::record('movement.edit', 'movements:'.$movement->id, [
+                    'before' => $previousDraft,
+                    'after' => $movement->draft,
+                ]);
+                if ($request->boolean('post_now')) {
+                    $this->authorizePosting($movement);
+                    $ledger->post($movement, $request->user()->id);
+                }
+
+                return $movement;
+            }, 5);
+        } else {
+            $movement = Movement::firstOrCreate(['token' => $data['token']], $attributes + ['user_id' => $request->user()->id]);
+            abort_unless($movement->user_id === $request->user()->id, 409);
+            if (! $movement->wasRecentlyCreated) {
+                return redirect()->route('inventory.show', $movement);
+            }
             Audit::record('movement.draft', 'movements:'.$movement->id);
+            if ($request->boolean('post_now')) {
+                $this->authorizePosting($movement);
+                $ledger->post($movement, $request->user()->id);
+            }
         }
 
-        if ($request->boolean('post_now')) {
-            $requiresApproval = ! in_array($movement->type, ['receipt', 'issue'], true) || ($movement->draft['eligibility'] ?? null) === 'quarantine';
-            Gate::authorize($requiresApproval ? 'approve' : 'operate');
-            $ledger->post($movement, $request->user()->id);
+        $response = redirect()->route('inventory.show', $movement);
 
-            return redirect()->route('inventory.show', $movement)->with('success', 'Mutasi berhasil diposting dan saldo stok diperbarui.');
+        return $request->boolean('post_now') ? $response->with('success', 'Mutasi berhasil diposting dan saldo stok diperbarui.') : $response;
+    }
+
+    private function requireDraftVersion(Movement $movement, string $version): void
+    {
+        if ($movement->status !== 'draft' || $version !== ($movement->draft['version'] ?? $movement->token)) {
+            throw ValidationException::withMessages(['movement' => 'Draft sudah berubah. Buka kembali detail mutasi sebelum melanjutkan.']);
         }
+    }
 
-        return redirect()->route('inventory.show', $movement);
+    private function authorizePosting(Movement $movement): void
+    {
+        $requiresApproval = ! in_array($movement->type, ['receipt', 'issue'], true) || ($movement->draft['eligibility'] ?? null) === 'quarantine';
+        Gate::authorize($requiresApproval ? 'approve' : 'operate');
     }
 
     /**
@@ -257,7 +307,12 @@ class InventoryController extends Controller
      */
     public function transition(Request $request, Movement $movement, StockLedger $ledger, InventoryAnalysis $analysis): RedirectResponse
     {
-        $action = $request->validate(['action' => 'required|in:post,refresh,cancel,reverse', 'reason' => 'required_if:action,reverse|nullable|string|max:500'])['action'];
+        $data = $request->validate([
+            'action' => 'required|in:post,refresh,cancel,reverse',
+            'reason' => 'required_if:action,reverse|nullable|string|max:500',
+            'draft_version' => 'nullable|uuid',
+        ]);
+        $action = $data['action'];
         if ($action === 'reverse') {
             Gate::authorize('approve');
             $ledger->reverse($movement, $request->user()->id, $request->string('reason')->toString());
@@ -269,25 +324,34 @@ class InventoryController extends Controller
                 return back()->with('warning', 'Pembalikan sudah diposting. Analisis perlu dijalankan ulang karena pembaruan snapshot belum selesai.');
             }
         } else {
-            $requiresApproval = ! in_array($movement->type, ['receipt', 'issue'], true) || ($movement->draft['eligibility'] ?? null) === 'quarantine';
-            Gate::authorize($action !== 'post' ? 'draft' : ($requiresApproval ? 'approve' : 'operate'));
             abort_unless($movement->user_id === $request->user()->id || $request->user()->can('approve'), 403);
-            if ($action === 'post') {
-                $ledger->post($movement, $request->user()->id);
-            } else {
-                DB::transaction(function () use ($movement, $action, $ledger): void {
-                    $entry = Movement::query()->lockForUpdate()->findOrFail($movement->id);
-                    abort_unless($entry->status === 'draft', 409);
-                    if ($action === 'cancel') {
-                        $entry->update(['status' => 'cancelled']);
-                    } else {
-                        $data = $entry->draft;
-                        $data['preview'] = $ledger->preview(Medicine::findOrFail($data['medicine_id']), $data, $entry->type);
-                        $entry->update(['draft' => $data]);
-                    }
-                    Audit::record('movement.'.$action, 'movements:'.$entry->id);
-                }, 5);
-            }
+            DB::transaction(function () use ($movement, $action, $ledger, $request, $data): void {
+                $entry = Movement::query()->lockForUpdate()->findOrFail($movement->id);
+                if ($action === 'post') {
+                    $this->authorizePosting($entry);
+                } else {
+                    Gate::authorize('draft');
+                }
+                if ($entry->status === 'draft' && (isset($data['draft_version']) || isset($entry->draft['version']))) {
+                    $this->requireDraftVersion($entry, $data['draft_version'] ?? '');
+                }
+                if ($action === 'post') {
+                    $ledger->post($entry, $request->user()->id);
+
+                    return;
+                }
+
+                abort_unless($entry->status === 'draft', 409);
+                if ($action === 'cancel') {
+                    $entry->update(['status' => 'cancelled']);
+                } else {
+                    $draft = $entry->draft;
+                    $draft['preview'] = $ledger->preview(Medicine::findOrFail($draft['medicine_id']), $draft, $entry->type);
+                    $draft['version'] = (string) Str::uuid();
+                    $entry->update(['draft' => $draft]);
+                }
+                Audit::record('movement.'.$action, 'movements:'.$entry->id);
+            }, 5);
         }
 
         return back()->with('success', 'Dokumen transaksi diperbarui.');

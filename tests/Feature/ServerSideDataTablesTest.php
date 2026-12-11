@@ -23,7 +23,8 @@ class ServerSideDataTablesTest extends TestCase
 
     public function test_all_server_side_datatable_endpoints_return_valid_json_with_search_sorting_and_pagination(): void
     {
-        $actor = User::query()->where('username', 'simulasi')->firstOrFail();
+        $actor = User::factory()->create(['roles' => ['admin', 'clerk', 'pharmacist']]);
+        User::factory()->create(['username' => 'apoteker', 'roles' => ['pharmacist']]);
 
         $cat = Category::create(['code' => 'DT-CAT', 'name' => 'Analgesik']);
         $unit = Unit::create(['code' => 'DT-TAB', 'name' => 'Tablet']);

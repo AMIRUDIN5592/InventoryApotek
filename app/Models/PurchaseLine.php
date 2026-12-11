@@ -20,6 +20,7 @@ class PurchaseLine extends Model
     protected function casts(): array
     {
         return [
+            'recommended_at_draft' => 'integer',
             'first_received_at' => 'datetime',
             'completed_at' => 'datetime',
         ];

@@ -194,6 +194,8 @@ function initDataTables() {
         const panel = table.closest('.panel');
         const filterForm = panel?.querySelector('form.filterbar');
         const fullReloadOnFilter = filterForm?.hasAttribute('data-dt-full-reload') ?? false;
+        const appliedFilters = fullReloadOnFilter ? new FormData(filterForm) : null;
+        const exportLink = table.dataset.dtExport ? document.getElementById(table.dataset.dtExport) : null;
 
         const columnDefs = Array.from(table.querySelectorAll('thead th')).map((th, index) => {
             const def = { targets: index };
@@ -221,7 +223,7 @@ function initDataTables() {
                 data: payload => {
                     payload.dt = 1;
                     if (filterForm) {
-                        const formData = new FormData(filterForm);
+                        const formData = appliedFilters ?? new FormData(filterForm);
                         for (const [key, value] of formData.entries()) {
                             payload[key] = value;
                         }
@@ -231,6 +233,18 @@ function initDataTables() {
         });
 
         panel?.classList.add('dt-ready');
+        if (exportLink) {
+            const exportUrl = new URL(exportLink.href);
+            dt.on('draw', () => {
+                const search = dt.search();
+                if (search) {
+                    exportUrl.searchParams.set('search[value]', search);
+                } else {
+                    exportUrl.searchParams.delete('search[value]');
+                }
+                exportLink.href = exportUrl.href;
+            });
+        }
 
         if (filterForm && !fullReloadOnFilter) {
             filterForm.addEventListener('submit', event => {
@@ -295,6 +309,11 @@ if (movementForm) {
     const genRefBtn = movementForm.querySelector('[data-gen-ref]');
     let updating = false;
     let currentLimit = null;
+    const strongText = text => {
+        const element = document.createElement('strong');
+        element.textContent = text;
+        return element;
+    };
 
     const refreshSelect2 = el => {
         if (el?.tagName === 'SELECT' && window.jQuery?.(el).hasClass('select2-hidden-accessible')) {
@@ -342,19 +361,23 @@ if (movementForm) {
                         const opt = Array.from(fields.unit_id.options).find(o => Number(o.value) === Number(uid));
                         return `${fmtNum(Math.floor(rem / f))} ${opt?.dataset.baseLabel || ''}`;
                     });
-                summaryParts.push(`<strong>Penerimaan ${poNum}</strong> · ${meta.name} · Sisa pesanan: <strong>${fmtNum(rem)} ${meta.baseUnit}</strong>${eqList.length ? ` (maks. ${eqList.join(' / ')})` : ''}`);
+                summaryParts.push(strongText(`Penerimaan ${poNum}`), ` · ${meta.name} · Sisa pesanan: `,
+                    strongText(`${fmtNum(rem)} ${meta.baseUnit}`));
+                if (eqList.length) summaryParts.push(` (maks. ${eqList.join(' / ')})`);
             }
         } else if (type === 'issue' && meta) {
             currentLimit = meta.available;
             limitLabel = 'stok layak tersedia';
-            summaryParts.push(`<strong>Pengeluaran FEFO</strong> · ${meta.name} · Stok layak tersedia: <strong>${fmtNum(meta.available)} ${meta.baseUnit}</strong>`);
+            summaryParts.push(strongText('Pengeluaran FEFO'), ` · ${meta.name} · Stok layak tersedia: `,
+                strongText(`${fmtNum(meta.available)} ${meta.baseUnit}`));
         } else if (['return', 'damage', 'disposal'].includes(type) && fields.batch_id.value) {
             const bOpt = fields.batch_id.selectedOptions[0];
             const bal = Number(bOpt?.dataset.balance || 0);
             currentLimit = bal;
             limitLabel = 'saldo batch terpilih';
             if (meta) {
-                summaryParts.push(`<strong>${meta.name}</strong> · Saldo batch terpilih: <strong>${fmtNum(bal)} ${meta.baseUnit}</strong>`);
+                summaryParts.push(strongText(meta.name), ' · Saldo batch terpilih: ',
+                    strongText(`${fmtNum(bal)} ${meta.baseUnit}`));
             }
         }
 
@@ -396,7 +419,10 @@ if (movementForm) {
         if (summaryBox) {
             if (summaryParts.length) {
                 summaryBox.hidden = false;
-                summaryBox.innerHTML = summaryParts.join(' · ') + (exceeds && meta ? ` · <strong>Melebihi batas! Maksimal ${fmtNum(maxInUnit)} ${unitLabel}.</strong>` : '');
+                if (exceeds && meta) {
+                    summaryParts.push(' · ', strongText(`Melebihi batas! Maksimal ${fmtNum(maxInUnit)} ${unitLabel}.`));
+                }
+                summaryBox.replaceChildren(...summaryParts);
                 summaryBox.className = `live-hint ${exceeds ? 'is-error' : 'is-good'}`;
             } else {
                 summaryBox.hidden = true;

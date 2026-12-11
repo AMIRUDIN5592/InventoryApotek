@@ -48,7 +48,7 @@ class ServerDataTable
 
         $recordsTotal = (clone $baseQuery)->toBase()->getCountForPagination();
 
-        $search = trim((string) data_get($request->input('search'), 'value', ''));
+        $search = self::searchTerm($request);
         if ($search !== '' && $searchable !== null) {
             $searchable($filteredQuery, $search);
         }
@@ -83,6 +83,13 @@ class ServerDataTable
             'recordsFiltered' => $recordsFiltered,
             'data' => $rows->map($rowMapper)->values()->all(),
         ]);
+    }
+
+    public static function searchTerm(Request $request): string
+    {
+        $value = $request->input('search.value');
+
+        return is_string($value) ? trim($value) : '';
     }
 
     /**

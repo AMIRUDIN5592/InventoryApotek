@@ -72,6 +72,11 @@ class ReportController extends Controller
     public function export(Request $request, InventoryAnalysis $analysis): StreamedResponse
     {
         [$type, $data, $query, $run] = $this->dataset($request, $analysis);
+        $search = ServerDataTable::searchTerm($request);
+        if ($query && $search !== '') {
+            $this->searchable($type)($query, $search);
+            $data['search'] = $search;
+        }
         Audit::record('report.export', 'reports:'.$type, $data);
 
         return response()->streamDownload(function () use ($type, $data, $query, $run): void {

@@ -110,12 +110,12 @@ class PurchaseController extends Controller
             'lines' => 'required|array|min:1|max:100', 'lines.*.medicine_id' => 'required|integer|distinct|exists:medicines,id',
             'lines.*.quantity' => 'required|integer|min:1|max:1000000000',
         ]);
-        $result = isset($data['result_id']) ? AnalysisResult::findOrFail($data['result_id']) : null;
-        if ($result) {
+        if (isset($data['result_id'])) {
             Gate::authorize('approve');
         }
-        $order = DB::transaction(function () use ($data, $result, $analysis, $request): PurchaseOrder {
+        $order = DB::transaction(function () use ($data, $analysis, $request): PurchaseOrder {
             $medicines = Medicine::query()->whereIn('id', array_column($data['lines'], 'medicine_id'))->orderBy('id')->lockForUpdate()->get()->keyBy('id');
+            $result = isset($data['result_id']) ? AnalysisResult::findOrFail($data['result_id']) : null;
             if ($result) {
                 $medicine = $medicines->get($result->medicine_id);
                 if (count($data['lines']) !== 1 || ! $medicine || ! $analysis->isCurrent($result, $medicine) || $result->recommended <= 0) {
@@ -133,7 +133,10 @@ class PurchaseController extends Controller
                 if (! $medicine->active || ! $medicine->suppliers()->where('suppliers.id', $order->supplier_id)->exists()) {
                     throw ValidationException::withMessages(['lines' => 'Obat '.$medicine->name.' harus aktif dan terhubung ke distributor yang dipilih.']);
                 }
-                $order->lines()->create($line + ['analysis_result_id' => $result?->id]);
+                $order->lines()->create($line + [
+                    'analysis_result_id' => $result?->id,
+                    'recommended_at_draft' => $result?->recommended,
+                ]);
             }
             Audit::record('po.draft', 'purchase_orders:'.$order->id, ['analysis_result_id' => $result?->id]);
             if ($result) {
@@ -168,9 +171,9 @@ class PurchaseController extends Controller
         } elseif ($action !== 'send' || ! $request->user()->can('operate')) {
             Gate::authorize('approve');
         }
-        DB::transaction(function () use ($order, $action, $analysis, $ledger, $request, $data): void {
-            $lines = $order->lines()->with('analysisResult.run')->get();
-            $medicines = Medicine::query()->whereIn('id', $lines->pluck('medicine_id'))->orderBy('id')->lockForUpdate()->get()->keyBy('id');
+        $medicineIds = $order->lines()->pluck('medicine_id');
+        DB::transaction(function () use ($order, $medicineIds, $action, $analysis, $ledger, $request, $data): void {
+            $medicines = Medicine::query()->whereIn('id', $medicineIds)->orderBy('id')->lockForUpdate()->get()->keyBy('id');
             $order = PurchaseOrder::query()->lockForUpdate()->findOrFail($order->id);
             $next = match (true) {
                 $action === 'approve' && $order->status === 'draft' => 'approved',
@@ -187,9 +190,15 @@ class PurchaseController extends Controller
                 if (! $order->supplier->active || $medicines->contains(fn (Medicine $medicine): bool => ! $medicine->active)) {
                     throw ValidationException::withMessages(['action' => 'Obat dan distributor harus aktif.']);
                 }
-                foreach ($lines as $line) {
-                    if ($line->analysisResult && ! $analysis->isCurrent($line->analysisResult, $medicines[$line->medicine_id])) {
-                        throw ValidationException::withMessages(['action' => 'Snapshot rekomendasi sudah berubah. Tinjau analisis terbaru sebelum membuat pesanan dari rekomendasi.']);
+                foreach ($order->lines()->with('analysisResult.run')->get() as $line) {
+                    if (! $line->analysisResult) {
+                        continue;
+                    }
+                    $result = $line->analysisResult;
+                    $previousRecommendation = $line->recommended_at_draft ?? $line->quantity;
+                    if (! $analysis->isCurrent($result, $medicines[$line->medicine_id])
+                        || $result->recommended <= 0 || $result->recommended < $previousRecommendation) {
+                        throw ValidationException::withMessages(['action' => 'Kebutuhan dari rekomendasi sudah berubah. Tinjau analisis terbaru sebelum melanjutkan pesanan.']);
                     }
                 }
             }

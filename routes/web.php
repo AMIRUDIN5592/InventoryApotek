@@ -42,6 +42,7 @@ Route::middleware(['auth', ActiveAccount::class])->group(function (): void {
     Route::get('/mutasi', [InventoryController::class, 'index'])->name('inventory.index');
     Route::get('/mutasi/baru', [InventoryController::class, 'form'])->name('inventory.form')->middleware('can:draft');
     Route::post('/mutasi', [InventoryController::class, 'draft'])->name('inventory.draft')->middleware('can:draft');
+    Route::patch('/mutasi/{movement}/draft', [InventoryController::class, 'updateDraft'])->name('inventory.update-draft')->middleware('can:draft');
     Route::get('/mutasi/{movement}', [InventoryController::class, 'show'])->name('inventory.show');
     Route::post('/mutasi/{movement}', [InventoryController::class, 'transition'])->name('inventory.transition');
     Route::get('/batch', [InventoryController::class, 'batches'])->name('batches');

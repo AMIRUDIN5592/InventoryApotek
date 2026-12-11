@@ -74,7 +74,7 @@ final class InventoryAnalysis
      * Menjalankan proses pembuatan snapshot analisis baru untuk seluruh obat aktif dengan distributed cache lock
      * agar tidak terjadi eksekusi paralel yang saling menimpa.
      */
-    public function run(?int $actor, string $reason): AnalysisRun
+    public function run(?int $actor, string $reason, bool $ifDue = false): AnalysisRun
     {
         $lock = Cache::lock('inventory:analysis', 1800);
         if (! $lock->get()) {
@@ -82,6 +82,12 @@ final class InventoryAnalysis
         }
         $run = null;
         try {
+            if ($ifDue) {
+                $latest = $this->latest();
+                if ($latest && ! $this->stale($latest)) {
+                    return $latest;
+                }
+            }
             AnalysisRun::query()->where('status', 'running')->update(['status' => 'failed']);
             $parameter = Parameter::current();
             $end = CarbonImmutable::today()->subDay();

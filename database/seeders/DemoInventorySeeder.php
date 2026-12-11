@@ -31,18 +31,16 @@ class DemoInventorySeeder extends Seeder
         if (! app()->isLocal() || ! config('inventory.simulation') || Medicine::query()->exists()) {
             throw new RuntimeException('Seeder simulasi hanya dijalankan pada instalasi lokal yang kosong dan berlabel simulasi.');
         }
-        $password = '123456';
+        $password = Str::random(32);
         $actor = DB::transaction(function () use ($password): User {
-            $actor = User::updateOrCreate(
-                ['username' => 'simulasi'],
-                [
-                    'name' => 'Operator Simulasi',
-                    'email' => 'simulasi@example.test',
-                    'password' => $password,
-                    'roles' => ['admin', 'clerk', 'pharmacist'],
-                    'active' => true,
-                ]
-            );
+            $actor = User::create([
+                'username' => 'simulasi',
+                'name' => 'Operator Simulasi',
+                'email' => 'simulasi@example.test',
+                'password' => $password,
+                'roles' => ['admin', 'clerk', 'pharmacist'],
+                'active' => true,
+            ]);
             $units = [];
             foreach (['TAB' => 'Tablet', 'KAP' => 'Kapsul', 'BTL' => 'Botol', 'TUB' => 'Tube', 'BOX' => 'Box', 'STR' => 'Strip'] as $code => $name) {
                 $units[$code] = Unit::create(compact('code', 'name'));
@@ -127,8 +125,20 @@ class DemoInventorySeeder extends Seeder
             return $actor;
         }, 5);
         $access = storage_path('app/private/demo-login.txt');
-        file_put_contents($access, "URL http://127.0.0.1:8785\nUsername simulasi\nKata sandi ".$password."\n");
-        chmod($access, 0600);
+        $previousMask = umask(0077);
+        try {
+            if (! is_dir(dirname($access)) && ! mkdir(dirname($access), 0700, true)) {
+                throw new RuntimeException('Direktori kredensial simulasi tidak dapat dibuat.');
+            }
+            if (file_exists($access) && ! chmod($access, 0600)) {
+                throw new RuntimeException('Izin berkas kredensial simulasi tidak dapat dibatasi.');
+            }
+            if (file_put_contents($access, 'URL '.config('app.url')."\nUsername simulasi\nKata sandi ".$password."\n", LOCK_EX) === false) {
+                throw new RuntimeException('Kredensial simulasi tidak dapat disimpan.');
+            }
+        } finally {
+            umask($previousMask);
+        }
         app(InventoryAnalysis::class)->run($actor->id, 'Inisialisasi data simulasi');
         $this->command?->info('Kredensial demo tersimpan di storage/app/private/demo-login.txt');
     }

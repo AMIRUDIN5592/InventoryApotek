@@ -98,6 +98,40 @@ class InventoryWorkflowTest extends TestCase
         self::assertSame(0, $two->lines()->count());
     }
 
+    public function test_edit_keeps_the_same_movement_and_prevents_posting_from_a_stale_preview(): void
+    {
+        $clerk = User::factory()->create(['roles' => ['clerk']]);
+        $medicine = $this->medicine();
+        $batch = $this->batch($medicine, $clerk, 40, 100);
+        $payload = $this->payload($medicine, 'issue', 2);
+        $this->actingAs($clerk)->post(route('inventory.draft'), $payload)->assertRedirect();
+        $movement = Movement::query()->where('token', $payload['token'])->firstOrFail();
+        $detail = route('inventory.show', $movement);
+        $edit = array_replace($payload, ['draft_version' => $movement->token, 'quantity' => 3]);
+
+        $otherClerk = User::factory()->create(['roles' => ['clerk']]);
+        $this->actingAs($otherClerk)->patch(route('inventory.update-draft', $movement), $edit)->assertForbidden();
+        $this->actingAs($clerk)->get(route('inventory.form', ['from_draft' => $movement->id]))
+            ->assertOk()->assertSee(route('inventory.update-draft', $movement));
+        $this->patch(route('inventory.update-draft', $movement), $edit)
+            ->assertRedirect($detail)->assertSessionHasNoErrors();
+
+        $this->assertDatabaseCount('movements', 2);
+        $this->assertSame(3, (int) $movement->refresh()->draft['quantity']);
+        $this->from($detail)->post(route('inventory.transition', $movement), [
+            'action' => 'post', 'draft_version' => $movement->token,
+        ])->assertRedirect($detail)->assertSessionHasErrors('movement');
+        $this->from($detail)->post(route('inventory.transition', $movement), ['action' => 'post'])
+            ->assertRedirect($detail)->assertSessionHasErrors('movement');
+        $this->assertSame(40, $batch->refresh()->balance);
+
+        $this->post(route('inventory.transition', $movement), [
+            'action' => 'post', 'draft_version' => $movement->draft['version'],
+        ])->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertSame(37, $batch->refresh()->balance);
+        $this->assertDatabaseHas('movement_lines', ['movement_id' => $movement->id, 'delta' => -3]);
+    }
+
     public function test_partial_receipt_reduces_outstanding_and_cancellation_preserves_ledger(): void
     {
         $actor = User::factory()->create(['roles' => ['clerk', 'pharmacist']]);
@@ -267,6 +301,36 @@ class InventoryWorkflowTest extends TestCase
         $response = $this->get(route('reports.export', ['type' => 'stock', 'medicine' => $medicine->id]))->assertOk()->assertDownload();
         self::assertStringContainsString('OBT-QA', $response->streamedContent());
         self::assertStringNotContainsString('OTHER', $response->streamedContent());
+    }
+
+    public function test_report_table_and_csv_follow_the_same_quick_search(): void
+    {
+        $admin = User::factory()->create(['roles' => ['admin']]);
+        $this->medicine('PARACETAMOL');
+        $this->medicine('VITAMIN-C');
+        $filters = ['type' => 'stock', 'search' => ['value' => ' Paracetamol ']];
+
+        $this->actingAs($admin)->getJson(route('reports', $filters + ['dt' => 1]))
+            ->assertOk()->assertJsonPath('recordsFiltered', 1)->assertJsonPath('data.0.0', 'PARACETAMOL');
+        $response = $this->get(route('reports.export', $filters))->assertOk()->assertDownload();
+
+        $csv = $response->streamedContent();
+        $this->assertStringContainsString('PARACETAMOL', $csv);
+        $this->assertStringNotContainsString('VITAMIN-C', $csv);
+    }
+
+    public function test_scheduler_catches_up_a_missed_day_and_reuses_a_current_snapshot(): void
+    {
+        $this->travelTo(now()->addDay()->setTime(18, 30));
+        $oldRun = app(InventoryAnalysis::class)->run(null, 'Snapshot sebelumnya');
+        $this->travel(2)->days();
+
+        $this->artisan('inventory:analyze', ['--if-due' => true])->assertSuccessful();
+        $this->artisan('inventory:analyze', ['--if-due' => true])->assertSuccessful();
+
+        $this->assertDatabaseCount('analysis_runs', 2);
+        $this->assertSame('superseded', $oldRun->refresh()->status);
+        $this->assertSame(today()->subDay()->toDateString(), app(InventoryAnalysis::class)->latest()->end_on->toDateString());
     }
 
     private function medicine(string $code = 'OBT-001'): Medicine

@@ -2,18 +2,21 @@
 
 Aplikasi internal persediaan obat berdasarkan PRD-INV-001 v1.0 dan naskah skripsi revisi BAB I–II. Stack aplikasi menggunakan Laravel 13, PHP 8.5 atau lebih baru dalam seri PHP 8, Blade, CSS lokal, JavaScript, dan MySQL. SQLite digunakan untuk demonstrasi lokal dan pengujian otomatis.
 
-## Menjalankan aplikasi
+## Pengembangan di Windows dan macOS
 
-Gunakan PHP 8.5, Composer 2, dan ekstensi PDO yang sesuai dengan database. Aset antarmuka tersedia langsung di `public/assets`.
+Pasang PHP 8.5 dan Composer 2.8 atau lebih baru, lalu pastikan `php` dan `composer` tersedia di Terminal atau PowerShell. Di Windows, aktifkan `pdo_sqlite` pada `php.ini` yang ditampilkan oleh `php --ini`. Aset antarmuka tersedia langsung di `public/assets`, sehingga Node.js bersifat opsional untuk alur ini.
 
-1. Jalankan `composer install`.
-2. Untuk instalasi baru, salin `.env.example` ke `.env` dan jalankan `php artisan key:generate`.
-3. Buat database MySQL khusus aplikasi dan isi `DB_HOST`, `DB_PORT`, `DB_DATABASE`, `DB_USERNAME`, dan `DB_PASSWORD`.
-4. Jalankan `php artisan migrate`.
-5. Buat administrator dengan `php artisan inventory:admin admin@example.test`. Perintah meminta kata sandi melalui prompt tersembunyi. Administrator dapat menambahkan akun petugas dan apoteker dari menu Pengguna.
-6. Jalankan `php artisan serve --host=127.0.0.1 --port=8785` dan buka [aplikasi lokal](http://127.0.0.1:8785).
+Dari folder proyek, jalankan `composer setup` sekali untuk memasang dependensi dan menyiapkan konfigurasi lokal beserta database SQLite baru. Pada database tanpa pengguna, setup membuat `admin-lokal` dengan kata sandi acak di `storage/app/private/development-admin.txt`. Simpan folder proyek di lokasi pribadi pada akun Windows Anda. Setup menolak menerapkan migrasi tertunda pada database yang sudah berisi data.
+
+Selanjutnya jalankan `composer dev` dan buka [aplikasi lokal](http://127.0.0.1:8785). Perintah ini menjalankan web server dan scheduler dalam satu terminal. Tekan Ctrl+C untuk menghentikannya. Jika port 8785 terpakai, gunakan `composer dev -- --port=8786` dan sesuaikan `APP_URL` pada `.env` jika proyek akan terus memakai port tersebut. Jika scheduler sudah berjalan sebagai layanan lokal, gunakan `composer dev -- --no-scheduler`.
+
+Git mengabaikan `.env` dan `database/database.sqlite`. Untuk melanjutkan data pengembangan dari perangkat lain, salin kedua file tersebut secara privat, sesuaikan path absolut di `.env` bila ada, lalu jalankan `composer setup`.
 
 Pada volume exFAT, ekstraksi dependensi Composer dapat terganggu oleh metadata AppleDouble. Pasang dependensi pada checkout di volume APFS atau instal dari salinan `composer.json` dan `composer.lock` di direktori APFS sementara, salin `vendor` ke proyek, lalu jalankan `php artisan package:discover`.
+
+Untuk upgrade instalasi lama, pastikan ada administrator dengan kata sandi yang sudah diganti sebelum migrasi. Jika diperlukan, buat admin pengganti memakai email yang unik dan opsi `--username` yang berbeda. Migrasi menonaktifkan akun yang masih memakai kata sandi bawaan lama dan mengganti hash tersebut. Admin dapat mengaktifkan kembali akun setelah menetapkan kata sandi baru.
+
+Untuk MySQL, jalankan `composer install`, siapkan `.env` dari `.env.example`, dan gunakan `DB_CONNECTION=mysql` beserta `DB_HOST`, `DB_PORT`, `DB_DATABASE`, `DB_USERNAME`, dan `DB_PASSWORD`. Untuk instalasi baru, jalankan `php artisan key:generate`, `php artisan migrate`, dan `php artisan inventory:admin admin@example.test`.
 
 ## Data simulasi
 
@@ -37,7 +40,7 @@ Penerimaan dicatat per obat dan batch. Faktur yang sama dapat mencakup beberapa 
 
 ## Analisis, pengujian, dan operasi
 
-- `php artisan inventory:analyze` membuat snapshot harian secara manual. Laravel Scheduler menjadwalkannya pukul 00.10 WIB. Jalankan `php artisan schedule:work` untuk lingkungan pengembangan atau daftarkan `schedule:run` pada cron server.
+- `php artisan inventory:analyze` membuat snapshot manual. Scheduler memeriksa kemutakhiran snapshot setiap sepuluh menit mulai pukul 00.10 WIB dan mengejar jadwal yang terlewat saat runner aktif kembali. `composer dev` sudah menjalankan scheduler pengembangan. Di server, daftarkan `schedule:run` setiap menit melalui scheduler sistem.
 - `composer test` menjalankan tes PHPUnit. Tes alur kerja menggunakan database SQLite in-memory dan memeriksa isolasi sebelum memulai.
 - Parameter operasional mengikuti usulan awal PRD. Apoteker perlu mengesahkan periode, ambang FSN, sumber lead time, cakupan MAX, dan kebijakan kedaluwarsa sebelum penggunaan lapangan.
 - Untuk produksi, gunakan TLS, `APP_DEBUG=false`, `SESSION_SECURE_COOKIE=true`, `INVENTORY_SIMULATION=false`, dan web root `public/`. Jadwalkan backup MySQL harian ke lokasi terpisah. Uji pemulihan di database terisolasi dan rekonsiliasi jumlah dokumen, saldo per batch, dan outstanding sebelum menyetujui pemulihan.

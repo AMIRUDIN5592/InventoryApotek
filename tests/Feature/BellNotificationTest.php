@@ -22,7 +22,7 @@ class BellNotificationTest extends TestCase
 
     public function test_topbar_bell_counts_match_exact_filtered_rows_on_each_target_page(): void
     {
-        $actor = User::query()->where('username', 'simulasi')->firstOrFail();
+        $actor = User::factory()->create(['roles' => ['admin', 'clerk', 'pharmacist']]);
 
         $cat = Category::create(['code' => 'BELL-C', 'name' => 'Analgesik']);
         $unit = Unit::create(['code' => 'BELL-U', 'name' => 'Tablet']);

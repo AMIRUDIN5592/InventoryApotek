@@ -5,49 +5,53 @@ namespace Tests\Feature;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
 use Tests\TestCase;
 
 class DefaultRoleUsersMigrationTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_migration_seeds_all_default_role_users_with_shared_password(): void
+    public function test_fresh_install_has_no_default_accounts_and_allows_an_admin_to_be_provisioned(): void
     {
-        $expected = [
-            'admin' => ['email' => 'admin@apotek.local', 'roles' => ['admin']],
-            'petugas' => ['email' => 'petugas@apotek.local', 'roles' => ['clerk']],
-            'apoteker' => ['email' => 'apoteker@apotek.local', 'roles' => ['pharmacist']],
-            'simulasi' => ['email' => 'simulasi@example.test', 'roles' => ['admin', 'clerk', 'pharmacist']],
-        ];
+        $this->assertDatabaseEmpty('users');
+        $password = Str::random(24);
 
-        foreach ($expected as $username => $details) {
-            $user = User::query()->where('username', $username)->first();
+        $this->artisan('inventory:admin', ['email' => 'new-admin@example.test'])
+            ->expectsQuestion('Kata sandi admin baru (minimal 12 karakter)', $password)
+            ->assertSuccessful();
 
-            $this->assertNotNull($user, "Default user [{$username}] was not created by migration.");
-            $this->assertSame($details['email'], $user->email);
-            $this->assertSame($details['roles'], $user->roles);
-            $this->assertTrue($user->active);
-            $this->assertTrue(Hash::check('123456', $user->password));
-        }
+        $this->post(route('login.submit'), ['identity' => 'admin', 'password' => $password])
+            ->assertRedirect(route('dashboard'));
+        $this->assertAuthenticated();
     }
 
-    public function test_each_default_role_user_can_log_in_with_default_password(): void
+    public function test_upgrade_disables_accounts_still_using_the_legacy_password_and_preserves_rotated_accounts(): void
     {
-        foreach (['admin', 'petugas', 'apoteker', 'simulasi'] as $username) {
-            $this->post(route('login.submit'), [
-                'identity' => $username,
-                'password' => '123456',
-            ])->assertRedirect(route('dashboard'));
+        $legacy = User::factory()->create(['username' => 'renamed-operator', 'roles' => ['admin'], 'password' => '123456']);
+        $password = Str::random(24);
+        $rotated = User::factory()->create(['username' => 'admin', 'roles' => ['admin'], 'password' => $password]);
 
-            $this->assertAuthenticated();
-            $this->post(route('logout'))->assertRedirect(route('login'));
-            $this->assertGuest();
-        }
+        $migration = require database_path('migrations/2026_12_11_202435_quarantine_legacy_default_inventory_accounts.php');
+        $migration->up();
+        $migration->up();
+
+        $legacy->refresh();
+        $this->assertFalse($legacy->active);
+        $this->assertFalse(Hash::check('123456', $legacy->password));
+        $this->assertNull($legacy->remember_token);
+        $this->assertSame(['admin'], $legacy->roles);
+
+        $this->actingAs($legacy)->get(route('dashboard'))->assertRedirect(route('login'));
+        $this->assertGuest();
+        $this->post(route('login.submit'), ['identity' => $rotated->username, 'password' => $password])
+            ->assertRedirect(route('dashboard'));
+        $this->assertAuthenticatedAs($rotated);
     }
 
     public function test_admin_role_has_full_access_to_all_permissions_and_system_pages(): void
     {
-        $admin = User::query()->where('username', 'admin')->firstOrFail();
+        $admin = User::factory()->create(['roles' => ['admin']]);
         $this->assertSame(['admin'], $admin->roles);
 
         foreach (['master', 'operate', 'draft', 'approve', 'analyze', 'audit', 'configure', 'export'] as $permission) {

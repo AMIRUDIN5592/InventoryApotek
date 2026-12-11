@@ -38,12 +38,13 @@
     },
     "scripts": {
         "setup": [
-            "composer install",
-            "@php artisan about"
+            "@composer install --no-interaction @no_additional_args",
+            "@php -r \"if (!file_exists('.env') && !copy('.env.example', '.env')) { exit(1); }\" @no_additional_args",
+            "@php artisan inventory:setup"
         ],
         "dev": [
             "Composer\\Config::disableProcessTimeout",
-            "@php artisan serve --host=127.0.0.1 --port=8785"
+            "@php artisan inventory:dev"
         ],
         "test": [
             "@php artisan config:clear --ansi @no_additional_args",

@@ -30,15 +30,20 @@
     $selectedReason = old('reason', $prefill['reason'] ?? '');
     $selectedDocOn = old('document_on', $prefill['document_on'] ?? today()->toDateString());
 @endphp
-<x-layout title="Catat mutasi" section="Mutasi stok">
-    <x-page-heading title="Catat mutasi" description="Konversi satuan, sisa PO, dan kecukupan stok dihitung otomatis saat Anda mengisi formulir.">
-        <a class="button" href="{{ route('inventory.index') }}">Kembali</a>
+<x-layout :title="$editing ? 'Ubah draft mutasi' : 'Catat mutasi'" section="Mutasi stok">
+    <x-page-heading :title="$editing ? 'Ubah draft mutasi' : 'Catat mutasi'" description="Konversi satuan, sisa PO, dan kecukupan stok dihitung otomatis saat Anda mengisi formulir.">
+        <a class="button" href="{{ $editing ? route('inventory.show', $editing) : route('inventory.index') }}">Kembali</a>
     </x-page-heading>
     <section class="panel panel-form">
         <div class="panel-heading"><h2>Rincian transaksi</h2></div>
-        <form class="panel-body" method="post" action="{{ route('inventory.draft') }}" data-movement data-medicine-meta='@json($medicineMeta)' data-tomorrow="{{ today()->addDay()->toDateString() }}" data-busy>
+        <form class="panel-body" method="post" action="{{ $editing ? route('inventory.update-draft', $editing) : route('inventory.draft') }}" data-movement data-medicine-meta='@json($medicineMeta)' data-tomorrow="{{ today()->addDay()->toDateString() }}" data-busy>
             @csrf
-            <input name="token" type="hidden" value="{{ old('token', $token) }}">
+            @if($editing)
+                @method('PATCH')
+                <input name="draft_version" type="hidden" value="{{ old('draft_version', $editing->draft['version'] ?? $editing->token) }}">
+            @else
+                <input name="token" type="hidden" value="{{ old('token', $token) }}">
+            @endif
             <div class="live-hint" data-movement-summary hidden></div>
             <div class="form-grid">
                 <label>Jenis mutasi<select name="type" required>@foreach($types as $type)<option value="{{ $type }}" @selected($selectedType === $type)>{{ L::label($type) }}</option>@endforeach</select></label>

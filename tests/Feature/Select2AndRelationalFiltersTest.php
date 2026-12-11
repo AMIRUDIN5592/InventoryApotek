@@ -20,7 +20,7 @@ class Select2AndRelationalFiltersTest extends TestCase
 
     public function test_layout_loads_local_select2_assets_across_crud_and_search_pages(): void
     {
-        $actor = User::query()->where('username', 'simulasi')->firstOrFail();
+        $actor = User::factory()->create(['roles' => ['admin', 'clerk', 'pharmacist']]);
 
         foreach ([
             route('master.index'),
@@ -44,8 +44,8 @@ class Select2AndRelationalFiltersTest extends TestCase
 
     public function test_relational_search_filters_work_for_master_inventory_batches_purchases_and_audit(): void
     {
-        $actor = User::query()->where('username', 'simulasi')->firstOrFail();
-        $otherUser = User::query()->where('username', 'petugas')->firstOrFail();
+        $actor = User::factory()->create(['roles' => ['admin', 'clerk', 'pharmacist']]);
+        $otherUser = User::factory()->create(['roles' => ['clerk']]);
 
         $catA = Category::create(['code' => 'CAT-A', 'name' => 'Analgesik']);
         $catB = Category::create(['code' => 'CAT-B', 'name' => 'Vitamin']);
