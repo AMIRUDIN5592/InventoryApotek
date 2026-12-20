@@ -9,8 +9,8 @@
             ['Stock opname', 'opname.index', 'clipboard', []],
         ],
         'Analisis' => [
-            ['Min-Max Stock', 'analysis.index', 'chart', ['mode' => 'min-max']], ['FSN Analysis', 'analysis.index', 'layers', ['mode' => 'fsn']],
-            ['Rekomendasi', 'analysis.index', 'spark', ['mode' => 'rekomendasi']], ['Peringatan dini', 'alerts', 'bell', []],
+            ['Min-Max Stock', 'analysis.index', 'chart', ['mode' => 'min-max']],
+            ['FSN Analysis', 'analysis.index', 'layers', ['mode' => 'fsn']],
             ['Laporan', 'reports', 'file', []],
         ],
         'Pengaturan' => array_filter([
