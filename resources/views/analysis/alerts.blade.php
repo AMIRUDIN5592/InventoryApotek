@@ -1,11 +1,20 @@
-@php use App\Services\InventoryLabels as L; $kinds = ['' => 'Semua', 'stock' => 'Stok', 'expiry' => 'Batch', 'quality' => 'Kualitas data']; @endphp
-<x-layout title="Peringatan dini" section="Analisis">
-    <x-page-heading title="Peringatan dini" description="Tinjau risiko stok, masa berlaku batch, dan kelengkapan data."/>
+@php
+    use App\Services\InventoryLabels as L;
+    $kinds = ['' => 'Semua', 'stock' => 'Stok', 'expiry' => 'Batch', 'quality' => 'Kualitas data'];
+    [$pageTitle, $pageDescription] = match (request('group')) {
+        'urgent' => ['Stok menipis', 'Daftar obat dengan persediaan di bawah batas minimum.'],
+        'overstock' => ['Stok berlebih', 'Daftar obat dengan persediaan di atas batas maksimum.'],
+        'expiring' => ['Akan kedaluwarsa', 'Daftar batch bersaldo fisik yang mendekati atau melewati tanggal kedaluwarsa.'],
+        default => ['Peringatan dini', 'Tinjau risiko stok, masa berlaku batch, dan kelengkapan data.'],
+    };
+@endphp
+<x-layout :title="$pageTitle" section="Analisis">
+    <x-page-heading :title="$pageTitle" :description="$pageDescription"/>
     <section class="panel">
         <nav class="tabs" aria-label="Jenis peringatan">@foreach($kinds as $key => $name)<a href="{{ route('alerts', array_filter(['kind'=>$key, 'state'=>request('state')])) }}" @if(request('kind','') === $key) aria-current="page" @endif>{{ $name }}</a>@endforeach</nav>
         <form class="filterbar" method="get">
             <input type="hidden" name="kind" value="{{ request('kind') }}">
-            <label class="filter-relation">Kelompok<select name="group">
+            <label class="filter-relation">Kelompok<select name="group" data-dt-reload-page>
                 <option value="">Semua kelompok</option>
                 <option value="urgent" @selected(request('group') === 'urgent')>Stok menipis</option>
                 <option value="overstock" @selected(request('group') === 'overstock')>Stok berlebih</option>
