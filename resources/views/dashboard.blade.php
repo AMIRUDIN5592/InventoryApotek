@@ -71,34 +71,4 @@
             </div>
         </section>
     </div>
-    <div class="overview-grid dashboard-bottom">
-        <section class="panel">
-            <div class="panel-heading"><div><h2>Prioritas tindak lanjut</h2><p>Gabungan status Min-Max dan kategori FSN</p></div><a class="text-link" href="{{ route('analysis.index', ['mode' => 'rekomendasi']) }}">Lihat semua <x-icon name="arrow" :size="16"/></a></div>
-            @if($attention->isEmpty())
-                <x-empty title="Belum ada prioritas aktif" description="Hasil analisis akan muncul setelah perhitungan." icon="spark"/>
-            @else
-                <div class="table-wrap"><table data-dt-client="compact"><thead><tr><th>Obat</th><th>Status stok</th><th>FSN</th><th class="numeric">Q usulan</th><th data-orderable="false"><span class="sr-only">Rincian</span></th></tr></thead><tbody>
-                    @foreach($attention as $entry)
-                        <tr><td><strong>{{ $entry->medicine->name }}</strong><small>{{ $entry->medicine->code }} · {{ $entry->medicine->strength ?: $entry->medicine->form }}</small></td>
-                            <td><x-badge :value="$entry->stock_status"/></td><td><x-badge :value="$entry->fsn"/></td>
-                            <td class="numeric"><strong>{{ L::number($entry->recommended) }}</strong>@if($entry->recommended !== null)<small>{{ $entry->medicine->unit->name }}</small>@endif</td>
-                            <td><a class="icon-button" href="{{ route('analysis.show', $entry) }}" aria-label="Rincian {{ $entry->medicine->name }}"><x-icon name="chevron" :size="17"/></a></td></tr>
-                    @endforeach
-                </tbody></table></div>
-            @endif
-        </section>
-        <section class="panel">
-            <div class="panel-heading"><div><h2>Batch perlu diperiksa</h2><p>Berdasarkan tingkat kedaluwarsa</p></div><a class="icon-button" href="{{ route('batches') }}" aria-label="Daftar batch"><x-icon name="diagonal" :size="18"/></a></div>
-            @forelse($warnings as $alert)
-                <a class="warning-row" href="{{ route('batch.show', $alert->batch) }}">
-                    <span class="metric-icon amber"><x-icon name="clock" :size="17"/></span>
-                    <span><strong>{{ $alert->medicine->name }}</strong><small>{{ $alert->message }}</small></span>
-                    <x-badge :value="$alert->severity" :label="L::DTE[$alert->severity]"/>
-                </a>
-            @empty
-                <x-empty title="Tidak ada batch berisiko" icon="check"/>
-            @endforelse
-            <div class="panel-foot"><a href="{{ route('purchase.index') }}">{{ $poCount }} pesanan aktif <x-icon name="arrow" :size="15"/></a></div>
-        </section>
-    </div>
 </x-layout>
