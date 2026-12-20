@@ -176,7 +176,7 @@ td { padding: 10px 13px; border-top: 1px solid #e8eef2; vertical-align: middle; 
 td small { display: block; color: var(--muted); font-size: 10px; margin-top: 2px; }
 td .icon-button { width: 28px; height: 28px; }
 tr:hover td { background: #fafcfd; }
-.numeric { text-align: right; font-variant-numeric: tabular-nums; }
+.numeric { text-align: left; font-variant-numeric: tabular-nums; }
 .nowrap { white-space: nowrap; }
 .badge { display: inline-flex; align-items: center; gap: 5px; font-size: 10px; font-weight: 700; color: #4e6378; background: #edf2f6; border-radius: 20px; padding: 4px 8px; white-space: nowrap; line-height: 1.25; }
 .badge i { width: 5px; height: 5px; border-radius: 50%; background: currentColor; flex: none; }
@@ -287,10 +287,10 @@ div.dt-container .dt-length select.dt-input { width: auto !important; min-width:
 div.dt-container .dt-search input.dt-input { width: min(260px, 60vw) !important; min-height: 34px !important; padding: 6px 10px !important; border: 1px solid #cdd9e2; border-radius: 7px; background: white; color: var(--ink); font-size: 12px; margin-left: 0 !important; }
 div.dt-container .dt-search input.dt-input:focus, div.dt-container .dt-length select.dt-input:focus { border-color: var(--teal); outline: none; box-shadow: 0 0 0 2px #0c8a7d2e; }
 div.dt-container table.dataTable { width: 100% !important; margin: 0 !important; border-collapse: collapse !important; border-bottom: 0 !important; }
-div.dt-container table.dataTable thead > tr > th, div.dt-container table.dataTable thead > tr > td { border-bottom: 1px solid var(--line) !important; padding: 10px 13px !important; }
-div.dt-container table.dataTable tbody > tr > td { padding: 10px 13px !important; border-top: 1px solid #e8eef2 !important; }
+div.dt-container table.dataTable thead > tr > th, div.dt-container table.dataTable thead > tr > td { border-bottom: 1px solid var(--line) !important; padding: 10px 13px !important; text-align: left !important; }
+div.dt-container table.dataTable tbody > tr > td { padding: 10px 13px !important; border-top: 1px solid #e8eef2 !important; text-align: left !important; }
 div.dt-container table.dataTable tbody > tr:first-child > td { border-top: 0 !important; }
-div.dt-container table.dataTable td.dt-empty { text-align: center; padding: 26px 14px !important; color: var(--muted); font-size: 13px; }
+div.dt-container table.dataTable td.dt-empty { text-align: center !important; padding: 26px 14px !important; color: var(--muted); font-size: 13px; }
 div.dt-container .dt-info { color: var(--muted); font-size: 12px; }
 div.dt-container .dt-paging { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 div.dt-container .dt-paging .dt-paging-button { min-width: 32px; min-height: 31px; padding: 4px 9px !important; margin: 0 !important; border: 1px solid #d5e1e8 !important; border-radius: 7px !important; background: white !important; color: var(--ink) !important; font-size: 12px; font-weight: 640; line-height: 1.3; }
