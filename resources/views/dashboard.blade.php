@@ -8,7 +8,7 @@
     $displayDate = today()->locale('id')->translatedFormat('d F Y');
     $tiles = [
         ['pill','teal', 'Obat aktif', $items, 'Lihat master obat', route('master.index')],
-        ['alert','rose', 'Stok perlu tindakan', $urgent, 'Kosong, kritis, dan rendah', route('alerts', ['kind' => 'stock', 'group' => 'urgent'])],
+        ['alert','rose', 'Stok menipis', $urgent, 'Di bawah batas minimum', route('alerts', ['kind' => 'stock', 'group' => 'urgent'])],
         ['layers','indigo', 'Stok berlebih', $counts->get('overstock', 0), 'Di atas batas maksimum', route('analysis.index', ['mode' => 'min-max', 'status' => 'overstock'])],
         ['clock','amber', 'Peringatan kedaluwarsa', $expiryCount, 'Batch dengan saldo fisik', route('alerts', ['kind' => 'expiry', 'group' => 'expiring'])],
     ];

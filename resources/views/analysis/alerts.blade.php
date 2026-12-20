@@ -7,7 +7,7 @@
             <input type="hidden" name="kind" value="{{ request('kind') }}">
             <label class="filter-relation">Kelompok<select name="group">
                 <option value="">Semua kelompok</option>
-                <option value="urgent" @selected(request('group') === 'urgent')>Stok perlu tindakan</option>
+                <option value="urgent" @selected(request('group') === 'urgent')>Stok menipis</option>
                 <option value="overstock" @selected(request('group') === 'overstock')>Stok berlebih</option>
                 <option value="expiring" @selected(request('group') === 'expiring')>Akan kedaluwarsa</option>
             </select></label>

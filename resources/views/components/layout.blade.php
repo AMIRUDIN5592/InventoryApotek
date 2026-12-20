@@ -94,7 +94,7 @@
                         <div class="notif-list">
                             <a class="notif-item" href="{{ route('alerts', ['kind' => 'stock', 'group' => 'urgent']) }}">
                                 <span class="metric-icon rose"><x-icon name="alert" :size="16"/></span>
-                                <span class="notif-copy"><strong>Stok perlu tindakan</strong><small>Kosong, kritis, dan rendah</small></span>
+                                <span class="notif-copy"><strong>Stok menipis</strong><small>Di bawah batas minimum</small></span>
                                 <span class="badge badge-critical">{{ L::number($bellSummary['urgent']) }}</span>
                             </a>
                             <a class="notif-item" href="{{ route('analysis.index', ['mode' => 'min-max', 'status' => 'overstock']) }}">
