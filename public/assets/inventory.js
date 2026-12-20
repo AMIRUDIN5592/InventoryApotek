@@ -724,6 +724,29 @@ if (masterForm) {
     };
     baseUnitSelect?.addEventListener('change', syncConversions);
     syncConversions();
+
+    const buyInput = masterForm.querySelector('input[name="purchase_price"]');
+    const sellInput = masterForm.querySelector('input[name="selling_price"]');
+    const priceHint = masterForm.querySelector('[data-price-hint]');
+    const syncPrices = () => {
+        if (!buyInput || !sellInput || !priceHint) return;
+        const buy = Number(buyInput.value || 0);
+        const sell = Number(sellInput.value || 0);
+        if (buy > 0 && sell > 0 && sell < buy) {
+            priceHint.textContent = `⚠ Harga jual (Rp ${fmtNum(sell)}) lebih rendah dari harga beli (Rp ${fmtNum(buy)}).`;
+            priceHint.className = 'label-help is-warn-text';
+        } else if (buy > 0 && sell >= buy) {
+            const margin = sell - buy;
+            priceHint.textContent = `✓ Margin: Rp ${fmtNum(margin)} (${Math.round((margin / buy) * 100)}%)`;
+            priceHint.className = 'label-help is-good-text';
+        } else {
+            priceHint.textContent = '';
+            priceHint.className = 'label-help';
+        }
+    };
+    buyInput?.addEventListener('input', syncPrices);
+    sellInput?.addEventListener('input', syncPrices);
+    syncPrices();
 }
 
 // 11. Guard Form Pengguna (Validasi Panjang & Kecocokan Konfirmasi Kata Sandi Secara Langsung)

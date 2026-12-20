@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\AnalysisResult;
 use App\Models\Category;
 use App\Models\Medicine;
 use App\Models\Supplier;
@@ -31,12 +32,13 @@ class MasterController extends Controller
      * Menampilkan daftar master data per tab (`medicines`, `categories`, `units`, `suppliers`)
      * serta melayani respons JSON DataTables server-side saat parameter `dt=1` dikirim.
      */
-    public function index(Request $request): View|JsonResponse
+    public function index(Request $request, InventoryAnalysis $analysis): View|JsonResponse
     {
         $section = $request->query('section', 'medicines');
         abort_unless(in_array($section, ['medicines', 'categories', 'units', 'suppliers'], true), 404);
         $baseQuery = $this->model($section)::query();
         $query = $this->model($section)::query();
+        $minMaxByMedicine = collect();
         if ($section === 'medicines') {
             $query->with(['category', 'unit', 'supplier'])->withSum('batches as physical', 'balance');
             if ($request->filled('category_id')) {
@@ -44,6 +46,17 @@ class MasterController extends Controller
             }
             if ($request->filled('supplier_id')) {
                 $query->where('supplier_id', $request->integer('supplier_id'));
+            }
+            if ($latestRun = $analysis->latest()) {
+                $minMaxByMedicine = AnalysisResult::query()
+                    ->where('analysis_run_id', $latestRun->id)
+                    ->get(['medicine_id', 'metrics'])
+                    ->mapWithKeys(fn (AnalysisResult $res): array => [
+                        $res->medicine_id => [
+                            'min' => $res->metrics['minmax']['min'] ?? null,
+                            'max' => $res->metrics['minmax']['max'] ?? null,
+                        ],
+                    ]);
             }
         }
         if ($search = trim($request->string('q')->limit(120)->toString())) {
@@ -60,10 +73,12 @@ class MasterController extends Controller
                     0 => 'code',
                     1 => 'name',
                     2 => fn ($q, $dir) => $q->orderBy(Category::select('name')->whereColumn('categories.id', 'medicines.category_id'), $dir),
-                    3 => fn ($q, $dir) => $q->orderBy(Supplier::select('name')->whereColumn('suppliers.id', 'medicines.supplier_id'), $dir),
-                    4 => 'physical',
-                    5 => 'coverage_from',
-                    6 => 'active',
+                    3 => fn ($q, $dir) => $q->orderBy(Unit::select('name')->whereColumn('units.id', 'medicines.unit_id'), $dir),
+                    4 => fn ($q, $dir) => $q->orderBy(Supplier::select('name')->whereColumn('suppliers.id', 'medicines.supplier_id'), $dir),
+                    5 => 'purchase_price',
+                    6 => 'selling_price',
+                    7 => 'initial_stock',
+                    9 => 'active',
                 ],
                 'suppliers' => [0 => 'code', 1 => 'name', 2 => 'contact', 3 => 'active'],
                 default => [0 => 'code', 1 => 'name', 2 => 'active'],
@@ -81,13 +96,14 @@ class MasterController extends Controller
                         if ($section === 'medicines') {
                             $sub->orWhere('strength', 'like', '%'.$term.'%')
                                 ->orWhereHas('category', fn ($cat) => $cat->where('name', 'like', '%'.$term.'%'))
+                                ->orWhereHas('unit', fn ($unit) => $unit->where('name', 'like', '%'.$term.'%'))
                                 ->orWhereHas('supplier', fn ($sup) => $sup->where('name', 'like', '%'.$term.'%'));
                         } elseif ($section === 'suppliers') {
                             $sub->orWhere('contact', 'like', '%'.$term.'%');
                         }
                     });
                 },
-                function ($entry) use ($section, $canMaster): array {
+                function ($entry) use ($section, $canMaster, $minMaxByMedicine): array {
                     $nameHtml = '<strong>'.ServerDataTable::esc($entry->name).'</strong>';
                     if ($section === 'medicines') {
                         $meta = collect([$entry->strength, $entry->form])->filter()->join(' · ');
@@ -106,13 +122,19 @@ class MasterController extends Controller
                     $actionHtml = implode(' ', $actions);
 
                     if ($section === 'medicines') {
+                        $mm = $minMaxByMedicine->get($entry->id, ['min' => null, 'max' => null]);
+                        $minMaxHtml = InventoryLabels::number($mm['min']).' / '.InventoryLabels::number($mm['max']);
+
                         return [
                             ServerDataTable::esc($entry->code),
                             $nameHtml,
                             ServerDataTable::esc($entry->category?->name ?? '—'),
+                            ServerDataTable::esc($entry->unit?->name ?? '—'),
                             ServerDataTable::esc($entry->supplier?->name ?? '—'),
-                            InventoryLabels::number($entry->physical ?? 0).' <small>'.ServerDataTable::esc($entry->unit?->name ?? '').'</small>',
-                            ServerDataTable::esc($entry->coverage_from?->format('d/m/Y') ?? 'Belum dikonfirmasi'),
+                            ServerDataTable::esc(InventoryLabels::currency($entry->purchase_price)),
+                            ServerDataTable::esc(InventoryLabels::currency($entry->selling_price)),
+                            InventoryLabels::number($entry->initial_stock ?? 0).'<small>Fisik: '.InventoryLabels::number($entry->physical ?? 0).' '.ServerDataTable::esc($entry->unit?->name ?? '').'</small>',
+                            $minMaxHtml,
                             $statusHtml,
                             $actionHtml,
                         ];
@@ -144,6 +166,7 @@ class MasterController extends Controller
             'section' => $section,
             'entries' => $query->orderBy('name')->orderBy('id')->paginate(15)->withQueryString(),
             'totalCount' => $totalCount,
+            'minMaxByMedicine' => $minMaxByMedicine,
             'categories' => $section === 'medicines' ? Category::orderBy('name')->get(['id', 'name']) : collect(),
             'suppliers' => $section === 'medicines' ? Supplier::orderBy('name')->get(['id', 'name']) : collect(),
         ]);
@@ -152,13 +175,29 @@ class MasterController extends Controller
     /**
      * Menampilkan formulir tambah atau ubah data master sesuai section yang dipilih.
      */
-    public function form(string $section, ?int $id = null): View
+    public function form(string $section, ?int $id = null, ?InventoryAnalysis $analysis = null): View
     {
         $model = $this->model($section);
+        $entry = $id ? $model::query()->findOrFail($id) : new $model;
+        $computedMinMax = ['min' => null, 'max' => null];
+        if ($section === 'medicines' && $entry->exists) {
+            $latestRun = ($analysis ?? app(InventoryAnalysis::class))->latest();
+            $result = $latestRun?->results()->where('medicine_id', $entry->id)->first();
+            if ($result) {
+                $computedMinMax = [
+                    'min' => $result->metrics['minmax']['min'] ?? null,
+                    'max' => $result->metrics['minmax']['max'] ?? null,
+                ];
+            }
+        }
 
         return view('master.form', [
-            'section' => $section, 'entry' => $id ? $model::query()->findOrFail($id) : new $model,
-            'categories' => Category::orderBy('name')->get(), 'units' => Unit::orderBy('name')->get(), 'suppliers' => Supplier::orderBy('name')->get(),
+            'section' => $section,
+            'entry' => $entry,
+            'computedMinMax' => $computedMinMax,
+            'categories' => Category::orderBy('name')->get(),
+            'units' => Unit::orderBy('name')->get(),
+            'suppliers' => Supplier::orderBy('name')->get(),
         ]);
     }
 
@@ -177,12 +216,20 @@ class MasterController extends Controller
             'medicines' => [
                 'strength' => 'nullable|string|max:60', 'form' => 'required|string|max:60',
                 'category_id' => 'required|exists:categories,id', 'unit_id' => 'required|exists:units,id', 'supplier_id' => 'nullable|exists:suppliers,id',
+                'purchase_price' => 'nullable|numeric|min:0|max:999999999999.99',
+                'selling_price' => 'nullable|numeric|min:0|max:999999999999.99',
+                'initial_stock' => 'nullable|integer|min:0|max:1000000000',
                 'suppliers' => 'nullable|array|max:50', 'suppliers.*' => 'integer|distinct|exists:suppliers,id',
                 'conversions' => 'nullable|array|max:100', 'conversions.*' => 'nullable|integer|min:1|max:1000000',
             ],
             'suppliers' => ['contact' => 'nullable|string|max:180'],
             default => [],
         });
+        if ($section === 'medicines') {
+            $data['purchase_price'] = $data['purchase_price'] ?? 0;
+            $data['selling_price'] = $data['selling_price'] ?? 0;
+            $data['initial_stock'] = $data['initial_stock'] ?? 0;
+        }
         DB::transaction(function () use ($model, $id, $section, $data): void {
             $entry = $id ? $model::query()->lockForUpdate()->findOrFail($id) : new $model;
             $before = $entry->getAttributes();

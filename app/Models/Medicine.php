@@ -22,6 +22,9 @@ class Medicine extends Model
         return [
             'active' => 'boolean',
             'coverage_from' => 'date',
+            'purchase_price' => 'decimal:2',
+            'selling_price' => 'decimal:2',
+            'initial_stock' => 'integer',
         ];
     }
 

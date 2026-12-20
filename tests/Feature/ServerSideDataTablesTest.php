@@ -76,7 +76,7 @@ class ServerSideDataTablesTest extends TestCase
             ->assertJsonPath('recordsTotal', 2)
             ->assertJsonPath('recordsFiltered', 2)
             ->assertJsonCount(1, 'data')
-            ->assertJsonCount(8, 'data.0');
+            ->assertJsonCount(11, 'data.0');
 
         $this->getJson(route('master.index', [
             'dt' => 1, 'draw' => 3, 'section' => 'medicines', 'search' => ['value' => 'Amoxicillin'],
@@ -157,5 +157,50 @@ class ServerSideDataTablesTest extends TestCase
 
         $this->getJson(route('reports', ['dt' => 1, 'type' => 'expiry']))
             ->assertOk()->assertJsonCount(8, 'data.0');
+    }
+
+    public function test_master_medicine_saves_and_displays_prices_initial_stock_and_computed_minmax(): void
+    {
+        $admin = User::factory()->create(['roles' => ['admin'], 'active' => true]);
+        $cat = Category::create(['code' => 'M-CAT', 'name' => 'Analgesik']);
+        $unit = Unit::create(['code' => 'M-TAB', 'name' => 'Tablet']);
+        $sup = Supplier::create(['code' => 'M-SUP', 'name' => 'PBF Utama']);
+
+        $this->actingAs($admin);
+
+        $this->post(route('master.store', ['medicines']), [
+            'code' => 'OBT-PRICE',
+            'name' => 'Bodrexin',
+            'strength' => '80 mg',
+            'form' => 'Tablet',
+            'category_id' => $cat->id,
+            'unit_id' => $unit->id,
+            'supplier_id' => $sup->id,
+            'purchase_price' => 1200,
+            'selling_price' => 1800,
+            'initial_stock' => 75,
+            'active' => 1,
+        ])->assertRedirect(route('master.index', ['section' => 'medicines']))
+            ->assertSessionHasNoErrors();
+
+        $medicine = Medicine::query()->where('code', 'OBT-PRICE')->firstOrFail();
+        $this->assertSame('1200.00', (string) $medicine->purchase_price);
+        $this->assertSame('1800.00', (string) $medicine->selling_price);
+        $this->assertSame(75, $medicine->initial_stock);
+
+        $this->get(route('master.index', ['section' => 'medicines']))
+            ->assertOk()
+            ->assertSee('Kode obat')
+            ->assertSee('Nama obat')
+            ->assertSee('Kategori obat')
+            ->assertSee('Satuan obat')
+            ->assertSee('Distributor/supplier utama')
+            ->assertSee('Harga beli')
+            ->assertSee('Harga jual')
+            ->assertSee('Stok awal')
+            ->assertSee('Stok min / maks')
+            ->assertSee('Status obat')
+            ->assertSee('Rp 1.200')
+            ->assertSee('Rp 1.800');
     }
 }

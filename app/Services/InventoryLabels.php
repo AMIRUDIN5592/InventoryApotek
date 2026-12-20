@@ -53,4 +53,18 @@ final class InventoryLabels
     {
         return $value === null ? '—' : number_format((float) $value, $decimals, ',', '.');
     }
+
+    /**
+     * Memformat nominal mata uang Rupiah (tanpa desimal bila bilangan bulat).
+     */
+    public static function currency(int|float|string|null $value): string
+    {
+        if ($value === null) {
+            return '—';
+        }
+        $amount = (float) $value;
+        $decimals = abs($amount - round($amount)) > 0.001 ? 2 : 0;
+
+        return 'Rp '.self::number($amount, $decimals);
+    }
 }
