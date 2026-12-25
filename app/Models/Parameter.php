@@ -6,7 +6,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
- * Model versi parameter metode analisis (periode evaluasi, ambang FSN, lead time manual, review days, dan ambang DTE).
+ * Model versi parameter metode analisis (periode evaluasi Min-Max, lead time manual, review days, dan ambang DTE).
  */
 class Parameter extends Model
 {

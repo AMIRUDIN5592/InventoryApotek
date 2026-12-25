@@ -57,21 +57,6 @@ class InventoryRulesTest extends TestCase
         }
     }
 
-    #[DataProvider('fsnBoundaries')]
-    public function test_fsn_classifies_only_valid_frequency(int $h, int $f, string $category, bool $rateVisible): void
-    {
-        $result = InventoryRules::fsn(90, $h, $f, 30, '50.00', null);
-        self::assertSame($category, $result['category']);
-        self::assertSame($rateVisible, $result['fr'] !== null);
-    }
-
-    public static function fsnBoundaries(): array
-    {
-        return [[90, 0, 'nonmoving', true], [90, 1, 'slow', true], [90, 44, 'slow', true],
-            [90, 45, 'fast', true], [90, 46, 'fast', true], [90, 90, 'fast', true], [29, 20, 'unclassified', false],
-            [0, 0, 'unclassified', false], [60, 0, 'unclassified', true], [90, 91, 'unclassified', false], [30, 15, 'fast', true]];
-    }
-
     #[DataProvider('expiryBoundaries')]
     public function test_expiry_severity_uses_inclusive_boundaries(int $days, string $severity): void
     {
@@ -83,10 +68,33 @@ class InventoryRulesTest extends TestCase
         return [[-1, 'expired'], [0, 'expiry'], [1, 'critical'], [30, 'critical'], [31, 'high'], [60, 'high'], [61, 'early'], [90, 'early'], [91, 'normal']];
     }
 
+    #[DataProvider('batchPriorityCases')]
+    public function test_batch_priority_depends_only_on_dte_severity(string $severity, string $expected): void
+    {
+        self::assertSame($expected, InventoryRules::batchPriority($severity));
+    }
+
+    public static function batchPriorityCases(): array
+    {
+        return [['expired', 'Kritis'], ['expiry', 'Kritis'], ['critical', 'Kritis'], ['high', 'Tinggi'], ['early', 'Dini'], ['normal', 'Rutin']];
+    }
+
     public function test_recommendation_keeps_low_stock_visible_when_open_orders_cover_the_need(): void
     {
-        $action = InventoryRules::recommendation('low', 'fast', 0, 50);
+        $action = InventoryRules::recommendation('low', 0, 50);
         self::assertSame(2, $action['priority']);
         self::assertStringContainsString('Pantau penerimaan PO aktif', $action['reason']);
+    }
+
+    #[DataProvider('recommendationStatuses')]
+    public function test_recommendation_priorities_follow_minmax_status(string $status, int $priority): void
+    {
+        $action = InventoryRules::recommendation($status, 10, 0);
+        self::assertSame($priority, $action['priority']);
+    }
+
+    public static function recommendationStatuses(): array
+    {
+        return [['stockout', 1], ['critical', 1], ['low', 2], ['overstock', 3], ['review', 3], ['normal', 4]];
     }
 }

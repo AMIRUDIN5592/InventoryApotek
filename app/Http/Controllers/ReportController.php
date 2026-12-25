@@ -26,13 +26,13 @@ use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
- * Controller pelaporan persediaan (8 jenis laporan operasional & analisis) beserta fitur ekspor CSV streaming.
+ * Controller pelaporan persediaan (7 jenis laporan operasional, Min-Max, & FEFO batch) beserta fitur ekspor CSV streaming.
  */
 class ReportController extends Controller
 {
     /** @var array<string, string> Daftar jenis laporan yang tersedia dan label tampilannya */
     public const REPORTS = ['stock' => 'Stok per tanggal', 'movement' => 'Mutasi dan kartu stok', 'opname' => 'Stock opname',
-        'po' => 'Outstanding PO', 'minmax' => 'Min-Max Stock', 'fsn' => 'FSN Analysis', 'recommendation' => 'Rekomendasi', 'expiry' => 'Masa berlaku batch'];
+        'po' => 'Outstanding PO', 'minmax' => 'Min-Max Stock', 'recommendation' => 'Rekomendasi', 'expiry' => 'Masa berlaku batch'];
 
     /**
      * Menampilkan halaman laporan persediaan sesuai jenis & filter aktif,
@@ -111,7 +111,7 @@ class ReportController extends Controller
         ]);
         $type = $data['type'] ?? 'stock';
         $run = null;
-        if (in_array($type, ['minmax', 'fsn', 'recommendation'], true)) {
+        if (in_array($type, ['minmax', 'recommendation'], true)) {
             $run = $analysis->latest();
             $query = $run
                 ? AnalysisResult::query()->where('analysis_run_id', $run->id)->whereHas('medicine', fn ($q) => $q->where('active', true))->with('medicine.unit')->when($data['medicine'] ?? null, fn ($query, $id) => $query->where('medicine_id', $id))->orderBy('id')
@@ -157,8 +157,7 @@ class ReportController extends Controller
             'opname' => ['Cutoff', 'Dokumen', 'Obat / batch', 'Sistem', 'Fisik', 'Selisih', 'Satuan dasar', 'Status'],
             'po' => ['Pesanan', 'Distributor', 'Obat', 'Dipesan', 'Diterima', 'Sisa', 'Satuan dasar', 'ETA', 'Status'],
             'minmax' => ['Obat', 'Satuan dasar', 'AS', 'OO', 'IP', 'SS', 'MIN', 'MAX', 'Q', 'Status'],
-            'fsn' => ['Obat', 'H', 'F', 'T', 'FR (%)', 'Kategori', 'DNM', 'Alasan'],
-            'recommendation' => ['Obat', 'Satuan dasar', 'Q', 'Status', 'Kategori FSN', 'Prioritas', 'Tindak lanjut'],
+            'recommendation' => ['Obat', 'Satuan dasar', 'Q', 'Status', 'Prioritas', 'Tindak lanjut'],
             'expiry' => ['Obat', 'Batch', 'Fisik', 'Satuan dasar', 'Kedaluwarsa', 'DTE', 'Peringatan', 'Kelayakan'],
         };
     }
@@ -184,10 +183,8 @@ class ReportController extends Controller
                 $row->quantity - $row->received, $row->medicine->unit->name, $row->purchaseOrder->eta?->format('d/m/Y'), $label($row->purchaseOrder->status)],
             'minmax' => [$row->medicine->name, $row->medicine->unit->name, $row->available, $row->outstanding, $row->position, $row->metrics['minmax']['ss'],
                 $row->metrics['minmax']['min'], $row->metrics['minmax']['max'], $row->recommended, $label($row->stock_status)],
-            'fsn' => [$row->medicine->name, $row->metrics['fsn']['h'], $row->metrics['fsn']['f'], $row->metrics['fsn']['t'], $row->metrics['fsn']['fr'],
-                $label($row->fsn), $row->metrics['dnm'], $row->metrics['fsn']['reason']],
             'recommendation' => [$row->medicine->name, $row->medicine->unit->name, $row->recommended, $label($row->stock_status),
-                $label($row->fsn), InventoryLabels::PRIORITY[$row->priority], $row->metrics['decision']['reason']],
+                InventoryLabels::PRIORITY[$row->priority], $row->metrics['decision']['reason']],
             'expiry' => $this->expiryRow($row),
         };
     }
@@ -240,8 +237,7 @@ class ReportController extends Controller
             'opname' => [0 => 'id', 3 => 'system_balance', 4 => 'physical_balance'],
             'po' => [3 => 'quantity', 4 => 'received'],
             'minmax' => [2 => 'available', 3 => 'outstanding', 4 => 'position', 8 => 'recommended', 9 => 'stock_status'],
-            'fsn' => [5 => 'fsn'],
-            'recommendation' => [2 => 'recommended', 3 => 'stock_status', 4 => 'fsn', 5 => 'priority'],
+            'recommendation' => [2 => 'recommended', 3 => 'stock_status', 4 => 'priority'],
             'expiry' => [1 => 'number', 2 => 'balance', 4 => 'expires_on', 5 => 'expires_on', 7 => 'status'],
             default => [],
         };
@@ -262,7 +258,7 @@ class ReportController extends Controller
                     ->orWhereHas('batch', fn ($b) => $b->where('number', 'like', '%'.$term.'%')->orWhereHas('medicine', fn ($m) => $m->where('name', 'like', '%'.$term.'%')))),
                 'po' => $query->where(fn ($sub) => $sub->whereHas('medicine', fn ($m) => $m->where('name', 'like', '%'.$term.'%'))
                     ->orWhereHas('purchaseOrder', fn ($po) => $po->where('number', 'like', '%'.$term.'%')->orWhereHas('supplier', fn ($s) => $s->where('name', 'like', '%'.$term.'%')))),
-                'minmax', 'fsn', 'recommendation' => $query->whereHas('medicine', fn ($m) => $m->where('name', 'like', '%'.$term.'%')->orWhere('code', 'like', '%'.$term.'%')),
+                'minmax', 'recommendation' => $query->whereHas('medicine', fn ($m) => $m->where('name', 'like', '%'.$term.'%')->orWhere('code', 'like', '%'.$term.'%')),
                 'expiry' => $query->where(fn ($sub) => $sub->where('number', 'like', '%'.$term.'%')
                     ->orWhereHas('medicine', fn ($m) => $m->where('name', 'like', '%'.$term.'%')->orWhere('code', 'like', '%'.$term.'%'))),
                 default => null,

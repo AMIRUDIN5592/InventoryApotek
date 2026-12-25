@@ -17,13 +17,13 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 /**
- * Orkestrator analisis persediaan (Min-Max Stock & FSN Analysis), pengelolaan versi snapshot,
+ * Orkestrator analisis persediaan (Min-Max Stock & FEFO kedaluwarsa batch), pengelolaan versi snapshot,
  * perhitungan outstanding PO / lead time historis, serta sinkronisasi peringatan dini (`inventory_alerts`).
  */
 final class InventoryAnalysis
 {
     /** Identitas versi rumus perhitungan yang tersimpan di metadata snapshot */
-    public const FORMULA = 'MM-FSN-1';
+    public const FORMULA = 'MM-1';
 
     /**
      * @param  StockHistory  $history  Layanan rekonstruksi histori harian dari ledger mutasi
@@ -31,7 +31,7 @@ final class InventoryAnalysis
     public function __construct(private StockHistory $history) {}
 
     /**
-     * Menghitung seluruh metrik Min-Max, FSN, rekomendasi, dan risiko batch untuk satu obat pada tanggal akhir tertentu.
+     * Menghitung seluruh metrik Min-Max, rekomendasi, dan risiko kedaluwarsa batch untuk satu obat pada tanggal akhir tertentu.
      *
      * @param  array<string, mixed>|null  $sources  Sumber data ter-preload (opsional untuk batch processing)
      * @return array<string, mixed>
@@ -46,10 +46,8 @@ final class InventoryAnalysis
         $validDays = array_filter($days, fn (array $day): bool => $day['valid']);
         $usage = array_column($validDays, 'issue');
         $h = count(array_filter($validDays, fn (array $day): bool => $day['available']));
-        $f = count(array_filter($usage, fn (int $qty): bool => $qty > 0));
         $mm = InventoryRules::minMax($usage, $lead['value'], $parameter->review_days, $history['available'], $outstanding, $history['quality']);
-        $fsn = InventoryRules::fsn($parameter->period, $h, $f, $parameter->minimum_available, $parameter->fast_threshold, $history['quality']);
-        $decision = InventoryRules::recommendation($mm['status'], $fsn['category'], $mm['q'], $outstanding);
+        $decision = InventoryRules::recommendation($mm['status'], $mm['q'], $outstanding);
         $dnm = $history['last_issue'] ? (int) CarbonImmutable::parse($history['last_issue'])->diffInDays($end->addDay()) : null;
         $earlyLimit = today()->addDays($parameter->dte_early);
         $batchRisk = $history['batches']->where('balance', '>', 0)->filter(fn ($batch): bool => ! $batch->expires_on->isAfter($earlyLimit))->count();
@@ -59,11 +57,11 @@ final class InventoryAnalysis
 
         return [
             'medicine_id' => $medicine->id, 'revision' => $medicine->revision,
-            'stock_status' => $mm['status'], 'fsn' => $fsn['category'], 'available' => $history['available'],
+            'stock_status' => $mm['status'], 'fsn' => 'none', 'available' => $history['available'],
             'outstanding' => $outstanding, 'position' => $mm['position'], 'recommended' => $mm['q'],
             'priority' => $decision['priority'], 'days' => $days,
             'metrics' => [
-                'minmax' => $mm, 'fsn' => $fsn, 'decision' => $decision, 'lead' => $lead, 'rs' => 0,
+                'minmax' => $mm, 'decision' => $decision, 'lead' => $lead, 'rs' => 0,
                 'dnm' => $dnm, 'last_issue' => $history['last_issue'], 'no_stock_days' => count($validDays) - $h,
                 'quality' => $history['quality'], 'formula' => self::FORMULA, 'batch_risk' => $batchRisk,
             ],
@@ -181,7 +179,7 @@ final class InventoryAnalysis
 
     /**
      * Menyinkronkan daftar peringatan dini (`inventory_alerts`) dan memperbarui baris obat pada snapshot
-     * analisis aktif terakhir agar Dashboard, Min-Max, FSN, Rekomendasi, Lonceng, dan Laporan selalu selaras
+     * analisis aktif terakhir agar Dashboard, Min-Max, Rekomendasi, Lonceng, dan Laporan selalu selaras
      * dengan saldo master stok & PO terbaru secara real-time.
      *
      * @param  array<string, mixed>|null  $result
@@ -198,15 +196,15 @@ final class InventoryAnalysis
             if (in_array($stock, ['stockout', 'critical', 'low', 'overstock'], true)) {
                 $conditions['stock:'.$stock] = ['stock', $stock, 'Status persediaan: '.InventoryLabels::label($stock), null];
             }
-            if ($metrics['minmax']['reason'] || $metrics['fsn']['reason']) {
-                $conditions['quality'] = ['quality', 'review', $metrics['minmax']['reason'] ?? $metrics['fsn']['reason'], null];
+            if ($metrics['minmax']['reason']) {
+                $conditions['quality'] = ['quality', 'review', $metrics['minmax']['reason'], null];
             }
             $batches ??= $medicine->batches()->get();
             foreach ($batches->where('balance', '>', 0) as $batch) {
                 $days = (int) today()->diffInDays($batch->expires_on, false);
                 $severity = InventoryRules::dte($days, $parameter->dte_critical, $parameter->dte_high, $parameter->dte_early);
                 if ($severity !== 'normal') {
-                    $conditions['expiry:'.$batch->id] = ['expiry', $severity, 'Batch '.$batch->number.' · DTE '.$days.' hari · Tinjauan '.strtolower(InventoryRules::batchPriority($severity, $result['fsn'])), $batch->id];
+                    $conditions['expiry:'.$batch->id] = ['expiry', $severity, 'Batch '.$batch->number.' · DTE '.$days.' hari · Tinjauan '.strtolower(InventoryRules::batchPriority($severity)), $batch->id];
                 }
                 if ($batch->status !== 'eligible') {
                     $conditions['batch:'.$batch->id] = ['expiry', 'blocked', 'Batch '.$batch->number.' · '.InventoryLabels::label($batch->status), $batch->id];

@@ -9,12 +9,10 @@ use App\Models\InventoryAlert;
 use App\Models\Medicine;
 use App\Models\Movement;
 use App\Models\Parameter;
-use App\Models\PurchaseOrder;
 use App\Models\User;
 use App\Services\Audit;
 use App\Services\InventoryAnalysis;
 use App\Services\InventoryLabels;
-use App\Services\InventoryRules;
 use App\Services\ServerDataTable;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\JsonResponse;
@@ -25,24 +23,21 @@ use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 /**
- * Controller Dashboard, Analisis Persediaan (Min-Max Stock, FSN Analysis, Rekomendasi, Uji Sensitivitas),
+ * Controller Dashboard, Analisis Persediaan (Min-Max Stock & Rekomendasi),
  * Peringatan Dini, Pengaturan Parameter Metode, dan Audit Aktivitas.
  */
 class AnalysisController extends Controller
 {
     /**
-     * Menampilkan halaman Dashboard Persediaan dengan metrik KPI utama, grafik aktivitas mutasi 7 hari,
-     * distribusi FSN, daftar prioritas tindak lanjut, dan peringatan batch mendekati kedaluwarsa.
+     * Menampilkan halaman Dashboard Persediaan dengan metrik KPI utama (Min-Max & kedaluwarsa batch)
+     * serta grafik aktivitas mutasi obat masuk dan keluar selama 7 hari terakhir.
      */
     public function dashboard(InventoryAnalysis $analysis): View
     {
         $run = $analysis->latest();
         $query = $run?->results()->whereHas('medicine', fn ($q) => $q->where('active', true));
         $counts = $query ? (clone $query)->selectRaw('stock_status, count(*) as total')->groupBy('stock_status')->pluck('total', 'stock_status') : collect();
-        $distribution = $query ? (clone $query)->selectRaw('fsn, count(*) as total')->groupBy('fsn')->pluck('total', 'fsn') : collect();
         $alerts = InventoryAlert::query()->whereNull('resolved_at');
-        $attention = $query ? (clone $query)->with('medicine.unit')->where('priority', '<', 4)->orderBy('priority')
-            ->orderByRaw('CASE WHEN recommended IS NULL THEN 1 ELSE 0 END')->orderByDesc('recommended')->limit(6)->get() : collect();
         $activity = Movement::where('status', 'posted')->whereIn('type', ['receipt', 'issue', 'return', 'adjustment', 'reversal'])->where('occurred_at', '>=', today()->subDays(6))
             ->selectRaw('DATE(occurred_at) as day, type, count(*) as total')->groupBy('day', 'type')->get()->groupBy('day');
         $week = [];
@@ -53,25 +48,22 @@ class AnalysisController extends Controller
         }
 
         return view('dashboard', [
-            'run' => $run, 'stale' => $analysis->stale($run), 'counts' => $counts, 'distribution' => $distribution, 'attention' => $attention,
+            'run' => $run, 'stale' => $analysis->stale($run), 'counts' => $counts,
             'items' => Medicine::where('active', true)->count(), 'weekly' => $week,
             'expiryCount' => (clone $alerts)->where('kind', 'expiry')->whereIn('severity', ['critical', 'high', 'early', 'expiry', 'expired'])->count(),
-            'warnings' => (clone $alerts)->where('kind', 'expiry')->whereIn('severity', ['critical', 'high', 'early', 'expiry', 'expired'])->with('medicine', 'batch')
-                ->orderByRaw("CASE severity WHEN 'expired' THEN 0 WHEN 'expiry' THEN 1 WHEN 'critical' THEN 2 WHEN 'high' THEN 3 ELSE 4 END")->orderBy('id')->limit(4)->get(),
-            'poCount' => PurchaseOrder::whereIn('status', ['sent', 'partial'])->count(),
             'reviewCount' => (clone $alerts)->where('kind', 'quality')->count(),
         ]);
     }
 
     /**
-     * Menampilkan tabel hasil analisis sesuai mode (`min-max`, `fsn`, atau `rekomendasi`)
-     * beserta dukungan filter snapshot/status/FSN dan DataTables server-side (`dt=1`).
+     * Menampilkan tabel hasil analisis sesuai mode (`min-max` atau `rekomendasi`)
+     * beserta dukungan filter snapshot/status stok dan DataTables server-side (`dt=1`).
      */
     public function index(Request $request, string $mode, InventoryAnalysis $analysis): View|JsonResponse
     {
-        abort_unless(in_array($mode, ['min-max', 'fsn', 'rekomendasi'], true), 404);
+        abort_unless(in_array($mode, ['min-max', 'rekomendasi'], true), 404);
         $filters = $request->validate(['q' => 'nullable|string|max:120', 'run' => 'nullable|integer|exists:analysis_runs,id',
-            'status' => ['nullable', Rule::in(array_keys(InventoryLabels::STOCK))], 'fsn' => ['nullable', Rule::in(array_keys(InventoryLabels::FSN))],
+            'status' => ['nullable', Rule::in(array_keys(InventoryLabels::STOCK))],
             'order' => 'nullable|in:priority,qty,name']);
         $latest = $analysis->latest();
         $run = isset($filters['run']) ? AnalysisRun::query()->whereIn('status', ['completed', 'superseded'])->findOrFail($filters['run']) : $latest;
@@ -81,8 +73,7 @@ class AnalysisController extends Controller
         $query = $run ? AnalysisResult::query()->where('analysis_run_id', $run->id)->with('medicine.unit')
             ->when($isLatest, fn ($q) => $q->whereHas('medicine', fn ($m) => $m->where('active', true)))
             ->when($filters['q'] ?? null, fn ($query, $search) => $query->whereHas('medicine', fn ($medicine) => $medicine->where(fn ($medicine) => $medicine->where('name', 'like', '%'.$search.'%')->orWhere('code', 'like', '%'.$search.'%'))))
-            ->when($filters['status'] ?? null, fn ($query, $status) => $query->where('stock_status', $status))
-            ->when($filters['fsn'] ?? null, fn ($query, $fsn) => $query->where('fsn', $fsn)) : null;
+            ->when($filters['status'] ?? null, fn ($query, $status) => $query->where('stock_status', $status)) : null;
 
         $applyDefaultOrder = function ($q) use ($filters): void {
             match ($filters['order'] ?? 'priority') {
@@ -96,8 +87,7 @@ class AnalysisController extends Controller
         if ($request->boolean('dt')) {
             $medicineOrder = fn ($q, $dir) => $q->orderBy(Medicine::select('name')->whereColumn('medicines.id', 'analysis_results.medicine_id'), $dir);
             $orderable = match ($mode) {
-                'fsn' => [0 => $medicineOrder, 5 => 'fsn'],
-                'rekomendasi' => [0 => $medicineOrder, 1 => 'available', 2 => 'outstanding', 3 => 'position', 7 => 'recommended', 8 => 'stock_status', 9 => 'fsn', 10 => 'priority'],
+                'rekomendasi' => [0 => $medicineOrder, 1 => 'available', 2 => 'outstanding', 3 => 'position', 7 => 'recommended', 8 => 'stock_status', 9 => 'priority'],
                 default => [0 => $medicineOrder, 1 => 'available', 2 => 'outstanding', 3 => 'position', 7 => 'recommended', 8 => 'stock_status'],
             };
 
@@ -109,30 +99,18 @@ class AnalysisController extends Controller
                 fn ($q, string $term) => $q->whereHas('medicine', fn ($med) => $med->where('name', 'like', '%'.$term.'%')->orWhere('code', 'like', '%'.$term.'%')),
                 function (AnalysisResult $entry) use ($mode): array {
                     $mm = $entry->metrics['minmax'];
-                    $fsn = $entry->metrics['fsn'];
                     $row = [
                         '<a href="'.e(route('analysis.show', $entry)).'"><strong>'.ServerDataTable::esc($entry->medicine->name).'</strong></a><small>'.ServerDataTable::esc($entry->medicine->code.' · '.$entry->medicine->unit->name).'</small>',
                     ];
-                    if ($mode !== 'fsn') {
-                        foreach ([$entry->available, $entry->outstanding, $entry->position, $mm['ss'], $mm['min'], $mm['max'], $entry->recommended] as $qty) {
-                            $row[] = InventoryLabels::number($qty);
-                        }
-                        $status = ServerDataTable::badge($entry->stock_status);
-                        if ($mode === 'min-max' && ! empty($mm['reason'])) {
-                            $status .= '<small>'.ServerDataTable::esc($mm['reason']).'</small>';
-                        }
-                        $row[] = $status;
+                    foreach ([$entry->available, $entry->outstanding, $entry->position, $mm['ss'], $mm['min'], $mm['max'], $entry->recommended] as $qty) {
+                        $row[] = InventoryLabels::number($qty);
                     }
-                    if ($mode === 'fsn') {
-                        $row[] = (string) $fsn['h'];
-                        $row[] = (string) $fsn['f'];
-                        $row[] = $fsn['fr'] === null ? '—' : InventoryLabels::number($fsn['fr'], 2).'%';
-                        $row[] = InventoryLabels::number($entry->metrics['dnm']);
-                        $row[] = ServerDataTable::badge($entry->fsn);
-                        $row[] = ServerDataTable::esc($fsn['reason'] ?? 'Lengkap');
-                    } elseif ($mode === 'rekomendasi') {
-                        $frText = $fsn['fr'] === null ? '—' : InventoryLabels::number($fsn['fr'], 2).'%';
-                        $row[] = ServerDataTable::badge($entry->fsn).'<small>FR '.$frText.'</small>';
+                    $status = ServerDataTable::badge($entry->stock_status);
+                    if ($mode === 'min-max' && ! empty($mm['reason'])) {
+                        $status .= '<small>'.ServerDataTable::esc($mm['reason']).'</small>';
+                    }
+                    $row[] = $status;
+                    if ($mode === 'rekomendasi') {
                         $row[] = '<strong>'.ServerDataTable::esc(InventoryLabels::PRIORITY[$entry->priority]).'</strong><small>'.ServerDataTable::esc($entry->metrics['decision']['reason']).'</small>';
                     }
                     $row[] = ServerDataTable::chevronLink(route('analysis.show', $entry), 'Rincian '.$entry->medicine->name);
@@ -146,21 +124,19 @@ class AnalysisController extends Controller
         if ($query !== null) {
             $applyDefaultOrder($query);
         }
-        $distribution = $run?->results()->selectRaw('fsn, count(*) as total')->groupBy('fsn')->pluck('total', 'fsn') ?? collect();
 
         return view('analysis.index', [
             'mode' => $mode,
             'run' => $run,
             'entries' => $query ? $query->paginate(15)->withQueryString() : AnalysisResult::query()->whereRaw('1 = 0')->paginate(15),
             'totalCount' => $baseQuery ? $baseQuery->count() : 0,
-            'distribution' => $distribution,
             'stale' => $analysis->stale($run) || $run?->status === 'superseded',
             'runs' => AnalysisRun::whereIn('status', ['completed', 'superseded'])->latest('id')->limit(30)->get(),
         ]);
     }
 
     /**
-     * Menampilkan rincian kalkulasi Min-Max & FSN satu obat pada snapshot tertentu, histori harian, PO aktif, dan log tindak lanjut.
+     * Menampilkan rincian kalkulasi Min-Max Stock satu obat pada snapshot tertentu, histori harian, PO aktif, dan log tindak lanjut.
      */
     public function show(AnalysisResult $result, InventoryAnalysis $analysis): View
     {
@@ -305,8 +281,7 @@ class AnalysisController extends Controller
                 [0 => 'id', 1 => 'reason', 2 => 'approved_at'],
                 fn ($q, string $term) => $q->where('reason', 'like', '%'.$term.'%'),
                 function (Parameter $version) use ($canApprove, $csrf): array {
-                    $meta = $version->period.' hari · Fast '.$version->fast_threshold.'% · H '.$version->minimum_available
-                        .' · LT '.($version->manual_lead ?? '—').' · R '.($version->review_days ?? 'LT')
+                    $meta = $version->period.' hari · LT '.($version->manual_lead ?? '—').' · R '.($version->review_days ?? 'LT')
                         .' · DTE '.$version->dte_critical.'/'.$version->dte_high.'/'.$version->dte_early;
                     $action = ($canApprove && ! $version->approved_at)
                         ? '<form method="post" action="'.e(route('settings.approve', $version)).'"><input type="hidden" name="_token" value="'.e($csrf).'"><button class="button primary">Setujui</button></form>'
@@ -331,19 +306,25 @@ class AnalysisController extends Controller
     }
 
     /**
-     * Menyimpan usulan versi parameter metode baru yang menunggu persetujuan sebelum berlaku aktif.
+     * Menyimpan usulan versi parameter metode baru (Min-Max & DTE) yang menunggu persetujuan sebelum berlaku aktif.
      */
     public function parameter(Request $request): RedirectResponse
     {
         $data = $request->validate([
-            'period' => 'required|integer|min:1|max:366', 'minimum_available' => 'required|integer|min:1|lte:period',
-            'fast_threshold' => 'required|numeric|min:0.01|max:100|decimal:0,2', 'manual_lead' => 'nullable|numeric|min:0.001|max:365|decimal:0,3',
+            'period' => 'required|integer|min:1|max:366',
+            'manual_lead' => 'nullable|numeric|min:0.001|max:365|decimal:0,3',
             'review_days' => 'nullable|numeric|min:0.001|max:365|decimal:0,3',
             'dte_critical' => 'required|integer|min:1|lt:dte_high', 'dte_high' => 'required|integer|lt:dte_early',
             'dte_early' => 'required|integer|max:730', 'reason' => 'required|string|max:500',
         ]);
-        DB::transaction(function () use ($data, $request): void {
-            $parameter = Parameter::create($data + ['user_id' => $request->user()->id]);
+        $current = Parameter::current();
+        $payload = $data + [
+            'fast_threshold' => $current->fast_threshold,
+            'minimum_available' => min($current->minimum_available, (int) $data['period']),
+            'user_id' => $request->user()->id,
+        ];
+        DB::transaction(function () use ($data, $payload): void {
+            $parameter = Parameter::create($payload);
             Audit::record('parameter.propose', 'parameters:'.$parameter->id, $data);
         });
 
@@ -373,34 +354,6 @@ class AnalysisController extends Controller
         }
 
         return back()->with('success', 'Parameter aktif dan hasil analisis sudah diperbarui otomatis.');
-    }
-
-    /**
-     * Menampilkan simulasi uji sensitivitas klasifikasi FSN pada ambang Fast 40%, 50%, dan 60% untuk snapshot terbaru.
-     */
-    public function sensitivity(InventoryAnalysis $analysis): View
-    {
-        $run = $analysis->latest();
-        $thresholds = [40, 50, 60];
-        $distribution = array_fill_keys($thresholds, array_fill_keys(array_keys(InventoryLabels::FSN), 0));
-        $changes = [];
-        if ($run) {
-            foreach ($run->results()->whereHas('medicine', fn ($q) => $q->where('active', true))->with('medicine')->lazyById(100) as $result) {
-                $m = $result->metrics['fsn'];
-                $categories = [];
-                foreach ($thresholds as $threshold) {
-                    $class = InventoryRules::fsn($m['t'], $m['h'], $m['f'], $run->parameter->minimum_available,
-                        $threshold, $result->metrics['quality'])['category'];
-                    $distribution[$threshold][$class]++;
-                    $categories[] = $class;
-                }
-                if (count(array_unique($categories)) > 1) {
-                    $changes[] = ['medicine' => $result->medicine, 'rate' => $m['fr'], 'categories' => $categories];
-                }
-            }
-        }
-
-        return view('analysis.sensitivity', compact('run', 'thresholds', 'distribution', 'changes'));
     }
 
     /**

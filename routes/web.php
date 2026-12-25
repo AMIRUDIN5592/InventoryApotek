@@ -63,8 +63,7 @@ Route::middleware(['auth', ActiveAccount::class])->group(function (): void {
     Route::get('/pesanan/{order}', [PurchaseController::class, 'show'])->name('purchase.show');
     Route::post('/pesanan/{order}', [PurchaseController::class, 'transition'])->name('purchase.transition');
 
-    // Modul Analisis Persediaan (Min-Max Stock, FSN Analysis, Rekomendasi, & Uji Sensitivitas)
-    Route::get('/analisis/sensitivitas', [AnalysisController::class, 'sensitivity'])->name('analysis.sensitivity');
+    // Modul Analisis Persediaan (Min-Max Stock & Rekomendasi)
     Route::get('/analisis/hasil/{result}', [AnalysisController::class, 'show'])->name('analysis.show');
     Route::post('/analisis/hasil/{result}', [AnalysisController::class, 'recommendation'])->name('analysis.recommendation')->middleware('can:approve');
     Route::post('/analisis/hitung', [AnalysisController::class, 'calculate'])->name('analysis.calculate')->middleware('can:analyze');

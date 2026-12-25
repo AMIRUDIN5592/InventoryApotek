@@ -191,7 +191,8 @@ class InventoryWorkflowTest extends TestCase
 
         self::assertTrue($today['available']);
         self::assertSame([0, 0, 10], [$today['opening'], $today['closing'], $today['issue']]);
-        self::assertSame([1, 1, 'unclassified'], [$result['metrics']['fsn']['h'], $result['metrics']['fsn']['f'], $result['fsn']]);
+        self::assertSame('none', $result['fsn']);
+        self::assertSame(10, $result['metrics']['minmax']['usage']);
     }
 
     public function test_quarantine_requires_apothecary_and_is_excluded_from_available_stock(): void
@@ -291,13 +292,26 @@ class InventoryWorkflowTest extends TestCase
             route('dashboard'), route('master.index'), route('master.form', ['medicines', $medicine->id]), route('users'),
             route('inventory.index'), route('inventory.form'), route('batch.show', $batch), route('batches'),
             route('opname.index'), route('opname.form'), route('purchase.index'), route('purchase.form'),
-            route('analysis.index', 'min-max'), route('analysis.index', 'fsn'), route('analysis.index', 'rekomendasi'),
-            route('analysis.show', $run->results()->firstOrFail()), route('analysis.sensitivity'), route('alerts'), route('settings'), route('audit'),
+            route('analysis.index', 'min-max'), route('analysis.index', 'rekomendasi'),
+            route('analysis.show', $run->results()->firstOrFail()), route('alerts'), route('settings'), route('audit'),
             route('reports', ['medicine' => $medicine->id]), route('reports', ['type' => 'movement']), route('reports', ['type' => 'minmax']),
         ] as $url) {
             $response = $this->get($url);
             self::assertSame(200, $response->status(), $url);
         }
+        $this->get('/analisis/fsn')->assertNotFound();
+        $this->get('/analisis/sensitivitas')->assertNotFound();
+        $this->get(route('reports', ['type' => 'fsn']))->assertSessionHasErrors('type');
+        $this->post(route('settings.store'), [
+            'period' => 60,
+            'manual_lead' => 4,
+            'review_days' => 7,
+            'dte_critical' => 30,
+            'dte_high' => 60,
+            'dte_early' => 90,
+            'reason' => 'Penyesuaian parameter Min-Max dan DTE',
+        ])->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('parameters', ['period' => 60, 'reason' => 'Penyesuaian parameter Min-Max dan DTE']);
         $response = $this->get(route('reports.export', ['type' => 'stock', 'medicine' => $medicine->id]))->assertOk()->assertDownload();
         self::assertStringContainsString('OBT-QA', $response->streamedContent());
         self::assertStringNotContainsString('OTHER', $response->streamedContent());

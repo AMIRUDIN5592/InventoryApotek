@@ -4,15 +4,12 @@ namespace App\Services;
 
 /**
  * Kamus label antarmuka berbahasa Indonesia dan pemformat angka standar lokal (koma/titik)
- * untuk status stok, FSN, kelayakan batch, peran, jenis mutasi, PO, prioritas, dan DTE.
+ * untuk status stok Min-Max, kelayakan batch, peran, jenis mutasi, PO, prioritas, dan DTE.
  */
 final class InventoryLabels
 {
     /** @var array<string, string> Label status persediaan Min-Max */
     public const STOCK = ['stockout' => 'Stok kosong', 'critical' => 'Stok kritis', 'low' => 'Stok rendah', 'normal' => 'Normal', 'overstock' => 'Stok berlebih', 'review' => 'Perlu tinjauan'];
-
-    /** @var array<string, string> Label kategori klasifikasi FSN */
-    public const FSN = ['fast' => 'Fast', 'slow' => 'Slow', 'nonmoving' => 'Non-Moving', 'unclassified' => 'Unclassified'];
 
     /** @var array<string, string> Label status kelayakan batch */
     public const BATCH = ['eligible' => 'Layak', 'quarantine' => 'Karantina', 'damaged' => 'Rusak', 'blocked' => 'Diblokir'];
@@ -37,7 +34,7 @@ final class InventoryLabels
      */
     public static function label(?string $value): string
     {
-        $labels = self::STOCK + self::FSN + self::BATCH + self::ROLES + self::TYPES + self::ORDER + self::DTE + [
+        $labels = self::STOCK + self::BATCH + self::ROLES + self::TYPES + self::ORDER + self::DTE + [
             'posted' => 'Diposting', 'pending' => 'Menunggu persetujuan', 'rejected' => 'Ditolak',
             'superseded' => 'Digantikan', 'running' => 'Diproses', 'failed' => 'Gagal',
             'reviewed' => 'Ditinjau', 'deferred' => 'Ditunda', 'other' => 'Tindakan lain',

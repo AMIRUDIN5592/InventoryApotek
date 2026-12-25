@@ -10,7 +10,6 @@
         ],
         'Analisis' => [
             ['Min-Max Stock', 'analysis.index', 'chart', ['mode' => 'min-max']],
-            ['FSN Analysis', 'analysis.index', 'layers', ['mode' => 'fsn']],
             ['Laporan', 'reports', 'file', []],
         ],
         'Pengaturan' => array_filter([
@@ -55,7 +54,7 @@
                                 || ($routeName === 'batches' && $current === 'batch.show')
                                 || ($routeName === 'purchase.index' && str_starts_with($current, 'purchase.'))
                                 || ($routeName === 'opname.index' && str_starts_with($current, 'opname.'))
-                                || ($routeName === 'analysis.index' && ($routeParams['mode'] ?? '') === 'fsn' && $current === 'analysis.sensitivity');
+                                || ($routeName === 'analysis.index' && ($routeParams['mode'] ?? '') === 'min-max' && $current === 'analysis.show');
                         @endphp
                         <a href="{{ route($routeName, $routeParams) }}" @class(['nav-link', 'is-active' => $active]) @if($active) aria-current="page" @endif>
                             <x-icon :name="$icon" :size="17"/><span>{{ $name }}</span>

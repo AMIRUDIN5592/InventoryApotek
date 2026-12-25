@@ -7,7 +7,7 @@ use Brick\Math\RoundingMode;
 
 /**
  * Kumpulan aturan perhitungan murni (pure domain rules) untuk metode Min-Max Stock,
- * klasifikasi FSN (Fast/Slow/Non-Moving), evaluasi DTE (Days To Expiry), dan matriks prioritas rekomendasi.
+ * evaluasi DTE (Days To Expiry) / FEFO, dan prioritas rekomendasi tindak lanjut.
  */
 final class InventoryRules
 {
@@ -62,34 +62,6 @@ final class InventoryRules
     }
 
     /**
-     * Mengklasifikasikan pergerakan obat (Fast, Slow, Non-Moving, atau Unclassified)
-     * berdasarkan rasio frekuensi hari pengeluaran (F) terhadap hari stok tersedia (H).
-     *
-     * @return array<string, mixed>
-     */
-    public static function fsn(int $period, int $available, int $frequency, int $minimum, string|int $threshold, ?string $quality): array
-    {
-        $reason = $quality ?? match (true) {
-            $frequency < 0 || $frequency > $available || $available > $period => 'Jumlah hari tersedia atau hari pengeluaran tidak valid.',
-            $available < $minimum => 'Hari tersedia di bawah batas minimum.',
-            default => null,
-        };
-        $rate = $reason === null && $available > 0 ? 100 * $frequency / $available : null;
-        $category = match (true) {
-            $rate === null => 'unclassified',
-            BigRational::ofFraction(100 * $frequency, $available)->isGreaterThanOrEqualTo($threshold) => 'fast',
-            $frequency > 0 => 'slow',
-            $available === $period => 'nonmoving',
-            default => 'unclassified',
-        };
-
-        return [
-            'h' => $available, 'f' => $frequency, 't' => $period, 'fr' => $rate, 'category' => $category,
-            'reason' => $reason ?? ($category === 'unclassified' ? 'Tidak ada pengeluaran dan stok tidak tersedia sepanjang periode.' : null),
-        ];
-    }
-
-    /**
      * Menentukan tingkat peringatan kedaluwarsa berdasarkan sisa hari (DTE) terhadap ambang parameter aktif.
      */
     public static function dte(int $days, int $critical = 30, int $high = 60, int $early = 90): string
@@ -105,45 +77,31 @@ final class InventoryRules
     }
 
     /**
-     * Menentukan tingkat prioritas peninjauan batch berdasarkan gabungan keparahan DTE dan kelas FSN obat.
+     * Menentukan tingkat prioritas peninjauan batch berdasarkan tingkat keparahan DTE (FEFO).
      */
-    public static function batchPriority(string $severity, string $fsn): string
+    public static function batchPriority(string $severity): string
     {
         return match (true) {
             in_array($severity, ['expired', 'expiry', 'critical'], true) => 'Kritis',
-            $severity === 'high' => $fsn === 'nonmoving' ? 'Kritis' : 'Tinggi',
-            $severity === 'early' => match ($fsn) {
-                'nonmoving' => 'Tinggi',
-                'slow' => 'Waspada',
-                default => 'Dini',
-            },
-            $fsn === 'unclassified' => 'Verifikasi',
-            $fsn === 'nonmoving' => 'Waspada',
+            $severity === 'high' => 'Tinggi',
+            $severity === 'early' => 'Dini',
             default => 'Rutin',
         };
     }
 
     /**
-     * Menyusun prioritas (1–4) dan narasi rekomendasi tindak lanjut dari kombinasi status Min-Max, FSN, Q, dan OO.
+     * Menyusun prioritas (1–4) dan narasi rekomendasi tindak lanjut berdasarkan status Min-Max, Q, dan OO.
      *
      * @return array{priority: int, reason: string}
      */
-    public static function recommendation(string $status, string $fsn, ?int $q, int $outstanding): array
+    public static function recommendation(string $status, ?int $q, int $outstanding): array
     {
-        [$priority, $reason] = match (true) {
-            $fsn === 'unclassified' => [3, 'Verifikasi kelengkapan data FSN.'],
-            $fsn === 'nonmoving' && $status === 'stockout' => [3, 'Tinjau kembali kebutuhan layanan.'],
-            $fsn === 'nonmoving' && $status === 'overstock' => [2, 'Prioritaskan evaluasi penumpukan dan retur.'],
-            $fsn === 'nonmoving' => [3, 'Evaluasi kebutuhan, saldo, kondisi batch, dan kemungkinan retur.'],
-            $status === 'review' => [3, 'Verifikasi parameter dan histori Min-Max.'],
-            $fsn === 'fast' && in_array($status, ['stockout', 'critical'], true) => [1, 'Evaluasi pengadaan mendesak dan periksa PO aktif.'],
-            $fsn === 'fast' && $status === 'low' => [2, 'Prioritaskan tinjauan Q dan periksa posisi persediaan.'],
-            in_array($status, ['stockout', 'critical'], true) => [2, 'Evaluasi kebutuhan layanan dan pesanan aktif.'],
-            $status === 'low' => [3, 'Evaluasi kebutuhan sebelum pengadaan.'],
-            $status === 'overstock' && $fsn === 'slow' => [2, 'Evaluasi pengurangan persediaan.'],
-            $status === 'overstock' => [3, 'Evaluasi pengadaan berikutnya.'],
-            $fsn === 'fast' => [4, 'Pantau stok secara rutin.'],
-            default => [4, 'Pantau pemakaian.'],
+        [$priority, $reason] = match ($status) {
+            'stockout', 'critical' => [1, 'Evaluasi pengadaan mendesak dan periksa PO aktif.'],
+            'low' => [2, 'Prioritaskan tinjauan Q dan periksa posisi persediaan.'],
+            'overstock' => [3, 'Evaluasi pengurangan persediaan dan tunda pengadaan berikutnya.'],
+            'review' => [3, 'Verifikasi parameter dan histori Min-Max.'],
+            default => [4, 'Pantau stok secara rutin.'],
         };
         if ($outstanding > 0 && $q === 0 && in_array($status, ['stockout', 'critical', 'low'], true)) {
             $reason .= ' Pantau penerimaan PO aktif.';

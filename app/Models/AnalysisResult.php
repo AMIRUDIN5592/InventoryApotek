@@ -7,7 +7,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
- * Model hasil perhitungan Min-Max, FSN, dan rekomendasi untuk satu obat pada satu snapshot analisis.
+ * Model hasil perhitungan Min-Max Stock dan rekomendasi untuk satu obat pada satu snapshot analisis.
  */
 class AnalysisResult extends Model
 {

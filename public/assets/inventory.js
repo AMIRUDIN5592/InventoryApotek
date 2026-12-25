@@ -788,18 +788,15 @@ if (userForm) {
     confirm?.addEventListener('input', syncPasswords);
 }
 
-// 12. Guard Form Parameter Metode (Cek H minimum <= Periode & DTE Kritis < Tinggi < Dini)
+// 12. Guard Form Parameter Metode (Cek Urutan DTE Kritis < Tinggi < Dini)
 const parameterForm = document.querySelector('[data-parameter-form]');
 if (parameterForm) {
     const hint = parameterForm.querySelector('[data-parameter-hint]');
     const syncParameters = () => {
-        const period = Number(parameterForm.elements.period?.value || 0);
-        const minAvail = Number(parameterForm.elements.minimum_available?.value || 0);
         const crit = Number(parameterForm.elements.dte_critical?.value || 0);
         const high = Number(parameterForm.elements.dte_high?.value || 0);
         const early = Number(parameterForm.elements.dte_early?.value || 0);
         const issues = [];
-        if (minAvail > period) issues.push(`H minimum (${minAvail}) tidak boleh melebihi Periode (${period}).`);
         if (crit >= high) issues.push(`DTE kritis (${crit}) harus lebih kecil dari DTE tinggi (${high}).`);
         if (high >= early) issues.push(`DTE tinggi (${high}) harus lebih kecil dari DTE dini (${early}).`);
         if (hint) {
@@ -807,7 +804,6 @@ if (parameterForm) {
             hint.textContent = issues.join(' ');
             hint.className = 'live-hint is-error';
         }
-        parameterForm.elements.minimum_available?.setCustomValidity(minAvail > period ? 'H minimum tidak boleh melebihi Periode.' : '');
         parameterForm.elements.dte_critical?.setCustomValidity(crit >= high ? 'DTE kritis harus lebih kecil dari DTE tinggi.' : '');
         parameterForm.elements.dte_high?.setCustomValidity(high >= early ? 'DTE tinggi harus lebih kecil dari DTE dini.' : '');
     };

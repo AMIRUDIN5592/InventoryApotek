@@ -126,13 +126,11 @@ class ServerSideDataTablesTest extends TestCase
             ->assertJsonPath('recordsFiltered', 1)
             ->assertJsonCount(5, 'data.0');
 
-        // 8. Analysis (min-max, fsn, rekomendasi)
+        // 8. Analysis (min-max, rekomendasi)
         $this->getJson(route('analysis.index', ['mode' => 'min-max', 'dt' => 1]))
             ->assertOk()->assertJsonCount(10, 'data.0');
-        $this->getJson(route('analysis.index', ['mode' => 'fsn', 'dt' => 1]))
-            ->assertOk()->assertJsonCount(8, 'data.0');
         $this->getJson(route('analysis.index', ['mode' => 'rekomendasi', 'dt' => 1]))
-            ->assertOk()->assertJsonCount(12, 'data.0');
+            ->assertOk()->assertJsonCount(11, 'data.0');
 
         // 9. Alerts
         $this->assertTrue(InventoryAlert::query()->exists());

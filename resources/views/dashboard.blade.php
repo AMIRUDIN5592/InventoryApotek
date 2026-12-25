@@ -1,9 +1,6 @@
 @php
     use App\Services\InventoryLabels as L;
     $urgent = $counts->get('stockout', 0) + $counts->get('critical', 0) + $counts->get('low', 0);
-    $classified = $distribution->get('fast', 0) + $distribution->get('slow', 0) + $distribution->get('nonmoving', 0);
-    $fastAngle = $classified ? $distribution->get('fast', 0) / $classified * 100 : 0;
-    $slowAngle = $classified ? ($distribution->get('slow', 0) + $distribution->get('fast', 0)) / $classified * 100 : 0;
     $peak = max(4, (int) ceil(max(array_merge(array_column($weekly, 'in'), array_column($weekly, 'out'))) / 4) * 4);
     $displayDate = today()->locale('id')->translatedFormat('d F Y');
     $tiles = [
@@ -37,38 +34,22 @@
             </a>
         @endforeach
     </div>
-    <div class="overview-grid">
-        <section class="panel">
-            <div class="panel-heading"><div><h2>Aktivitas mutasi</h2><p>Jumlah dokumen obat masuk dan keluar</p></div><span class="period-pill"><x-icon name="calendar" :size="15"/> 7 hari terakhir</span></div>
-            <div class="chart-legend"><span><i class="chart-dot teal-dot"></i>Obat masuk</span><span><i class="chart-dot blue-dot"></i>Obat keluar</span></div>
-            <div class="chart-body" role="img" aria-label="Jumlah dokumen mutasi. {{ collect($weekly)->map(fn ($d) => $d['date'].': '.$d['in'].' masuk, '.$d['out'].' keluar')->join('; ') }}">
-                <div class="chart-axis" aria-hidden="true">@for($tick = 4; $tick >= 0; $tick--)<span>{{ $peak * $tick / 4 }}</span>@endfor</div>
-                <div class="chart-series" aria-hidden="true">
-                    @foreach($weekly as $day)
-                        <div class="chart-day">
-                            <div class="bars"><i class="bar teal-bar" style="--height:{{ $day['in'] / $peak * 100 }}%" title="{{ $day['in'] }} masuk"></i><i class="bar blue-bar" style="--height:{{ $day['out'] / $peak * 100 }}%" title="{{ $day['out'] }} keluar"></i></div>
-                            <span>{{ $day['day'] }}</span>
-                        </div>
-                    @endforeach
-                </div>
+    <section class="panel">
+        <div class="panel-heading"><div><h2>Aktivitas mutasi</h2><p>Jumlah dokumen obat masuk dan keluar</p></div><span class="period-pill"><x-icon name="calendar" :size="15"/> 7 hari terakhir</span></div>
+        <div class="chart-legend"><span><i class="chart-dot teal-dot"></i>Obat masuk</span><span><i class="chart-dot blue-dot"></i>Obat keluar</span></div>
+        <div class="chart-body" role="img" aria-label="Jumlah dokumen mutasi. {{ collect($weekly)->map(fn ($d) => $d['date'].': '.$d['in'].' masuk, '.$d['out'].' keluar')->join('; ') }}">
+            <div class="chart-axis" aria-hidden="true">@for($tick = 4; $tick >= 0; $tick--)<span>{{ $peak * $tick / 4 }}</span>@endfor</div>
+            <div class="chart-series" aria-hidden="true">
+                @foreach($weekly as $day)
+                    <div class="chart-day">
+                        <div class="bars"><i class="bar teal-bar" style="--height:{{ $day['in'] / $peak * 100 }}%" title="{{ $day['in'] }} masuk"></i><i class="bar blue-bar" style="--height:{{ $day['out'] / $peak * 100 }}%" title="{{ $day['out'] }} keluar"></i></div>
+                        <span>{{ $day['day'] }}</span>
+                    </div>
+                @endforeach
             </div>
-        </section>
-        <section class="panel distribution">
-            <div class="panel-heading"><div><h2>Distribusi FSN</h2><p>Klasifikasi berdasarkan hari pengeluaran</p></div><a class="icon-button" href="{{ route('analysis.index', ['mode' => 'fsn']) }}" aria-label="Buka FSN"><x-icon name="diagonal" :size="18"/></a></div>
-            <div class="distribution-body">
-                <div @class(['donut', 'donut-empty' => !$classified]) style="--f:{{ $fastAngle }}%;--s:{{ $slowAngle }}%">
-                    <div><strong>{{ L::number($classified) }}</strong><small>Terkategori</small></div>
-                </div>
-                <div class="dist-legend">
-                    @foreach(['fast'=>'Fast','slow'=>'Slow','nonmoving'=>'Non-Moving'] as $key => $name)
-                        <a href="{{ route('analysis.index', ['mode' => 'fsn', 'fsn' => $key]) }}"><i class="dist-dot {{ $key }}"></i><span>{{ $name }}</span><b>{{ $distribution->get($key, 0) }}</b><small>{{ $classified ? L::number($distribution->get($key, 0) / $classified * 100) : 0 }}%</small></a>
-                    @endforeach
-                    <a class="dist-unclassified" href="{{ route('analysis.index', ['mode' => 'fsn', 'fsn' => 'unclassified']) }}"><i class="dist-dot unclassified"></i><span>Unclassified</span><b>{{ $distribution->get('unclassified', 0) }}</b><small>—</small></a>
-                </div>
-            </div>
-            <div class="panel-foot">
-                <a href="{{ route('alerts', ['kind' => 'quality']) }}">{{ $reviewCount }} item perlu tinjauan data <x-icon name="arrow" :size="15"/></a>
-            </div>
-        </section>
-    </div>
+        </div>
+        <div class="panel-foot">
+            <a href="{{ route('alerts', ['kind' => 'quality']) }}">{{ $reviewCount }} item perlu tinjauan data <x-icon name="arrow" :size="15"/></a>
+        </div>
+    </section>
 </x-layout>

@@ -145,12 +145,12 @@ Artisan::command('inventory:dev {--port=8785 : Port web server} {--no-scheduler 
     }
 })->purpose('Jalankan web server dan scheduler pengembangan');
 
-// Menjalankan snapshot perhitungan Min-Max, FSN, dan pembaruan peringatan secara manual/CLI.
+// Menjalankan snapshot perhitungan Min-Max Stock dan pembaruan peringatan secara manual/CLI.
 Artisan::command('inventory:analyze {--if-due : Perbarui hanya jika snapshot belum mutakhir}', function (InventoryAnalysis $analysis): void {
     $ifDue = (bool) $this->option('if-due');
     $run = $analysis->run(null, $ifDue ? 'Analisis terjadwal' : 'Analisis manual via CLI', $ifDue);
     $this->info('Snapshot analisis #'.$run->id.' tersedia.');
-})->purpose('Hitung Min-Max, FSN, dan peringatan persediaan');
+})->purpose('Hitung Min-Max Stock dan peringatan persediaan');
 
 // Membuat akun administrator baru melalui CLI dengan validasi kata sandi minimal 12 karakter.
 Artisan::command('inventory:admin {email} {--name=Administrator} {--username=admin}', function (): int {
